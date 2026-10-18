@@ -1,10 +1,12 @@
 package server
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 
@@ -212,23 +214,27 @@ func TestRequestLogLeavesOutWaitKeys(t *testing.T) {
 	t.Parallel()
 	for target, want := range map[string]string{
 		"/api/v1/form-waits/SECRETKEY":         "/api/v1/form-waits/[wait-key]",
-		"/api/v1/form-waits/SECRETKEY?wait=50": "/api/v1/form-waits/[wait-key]?wait=50",
+		"/api/v1/form-waits/SECRETKEY?wait=50": "/api/v1/form-waits/[wait-key]",
 		"/api/v1/form-uploads/SECRETKEY":       "/api/v1/form-uploads/[upload-key]",
 	} {
-		got, secret := redactedSecretRouteURI(httptest.NewRequest(http.MethodGet, target, nil))
+		got, secret := redactedSecretRoutePath(httptest.NewRequest(http.MethodGet, target, nil))
 		if !secret || got != want {
 			t.Fatalf("redacted %s = %q, %v; want %q", target, got, secret, want)
 		}
 	}
-	if got, secret := redactedSecretRouteURI(httptest.NewRequest(http.MethodGet, "/api/v1/healthz", nil)); secret || got != "" {
+	if got, secret := redactedSecretRoutePath(httptest.NewRequest(http.MethodGet, "/api/v1/healthz", nil)); secret || got != "" {
 		t.Fatalf("an ordinary route was redacted: %q", got)
 	}
 
 	// The handler still gets the real request, with the log entry in its
 	// context, whether or not the log hides part of it.
-	for _, target := range []string{"/api/v1/form-waits/SECRETKEY?wait=50", "/api/v1/healthz?x=1"} {
+	for target, logged := range map[string]string{
+		"/api/v1/form-waits/SECRETKEY?wait=50": "http://example.com/api/v1/form-waits/[wait-key] HTTP/1.1",
+		"/api/v1/healthz?x=1":                  "http://example.com/api/v1/healthz HTTP/1.1",
+	} {
+		var logs bytes.Buffer
 		var seen *http.Request
-		handler := logRequests(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		handler := newAccessLogger(&logs)(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			seen = r
 			w.WriteHeader(http.StatusNoContent)
 		}))
@@ -243,6 +249,9 @@ func TestRequestLogLeavesOutWaitKeys(t *testing.T) {
 		}
 		if middleware.GetLogEntry(seen) == nil {
 			t.Fatalf("%s: handler's request has no log entry", target)
+		}
+		if line := logs.String(); !strings.Contains(line, logged) || strings.Contains(line, "SECRETKEY") || strings.Contains(line, "?") {
+			t.Fatalf("%s: access log = %q, want %q", target, line, logged)
 		}
 	}
 }

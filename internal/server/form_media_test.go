@@ -1,8 +1,10 @@
 package server
 
 import (
+	"bytes"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 
@@ -69,24 +71,25 @@ func TestRequestLogLeavesOutUploadKeys(t *testing.T) {
 	t.Parallel()
 	for target, want := range map[string]string{
 		"/api/v1/form-uploads/SECRETKEY":      "/api/v1/form-uploads/[upload-key]",
-		"/api/v1/form-uploads/SECRETKEY?x=1":  "/api/v1/form-uploads/[upload-key]?x=1",
-		"/api/v1/form-waits/SECRETKEY?wait=5": "/api/v1/form-waits/[wait-key]?wait=5",
+		"/api/v1/form-uploads/SECRETKEY?x=1":  "/api/v1/form-uploads/[upload-key]",
+		"/api/v1/form-waits/SECRETKEY?wait=5": "/api/v1/form-waits/[wait-key]",
 		"/api/v1/form-files/SECRETKEY":        "/api/v1/form-files/[file-key]",
-		"/api/v1/form-files/SECRETKEY?x=1":    "/api/v1/form-files/[file-key]?x=1",
+		"/api/v1/form-files/SECRETKEY?x=1":    "/api/v1/form-files/[file-key]",
 	} {
-		got, secret := redactedSecretRouteURI(httptest.NewRequest(http.MethodPost, target, nil))
+		got, secret := redactedSecretRoutePath(httptest.NewRequest(http.MethodPost, target, nil))
 		if !secret || got != want {
 			t.Fatalf("%s: redacted = %q, secret = %v, want %q", target, got, secret, want)
 		}
 	}
-	if got, secret := redactedSecretRouteURI(httptest.NewRequest(http.MethodGet, "/api/v1/acme/projects/APP/forms/upload-urls", nil)); secret || got != "" {
+	if got, secret := redactedSecretRoutePath(httptest.NewRequest(http.MethodGet, "/api/v1/acme/projects/APP/forms/upload-urls", nil)); secret || got != "" {
 		t.Fatalf("an ordinary route was taken for a secret one: %q", got)
 	}
 
 	// The handler still gets the real request, with the log entry in its context.
 	for _, target := range []string{"/api/v1/form-uploads/SECRETKEY?x=1", "/api/v1/form-uploads/SECRETKEY"} {
+		var logs bytes.Buffer
 		var seen *http.Request
-		handler := logRequests(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		handler := newAccessLogger(&logs)(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			seen = r
 			w.WriteHeader(http.StatusNoContent)
 		}))
@@ -97,6 +100,9 @@ func TestRequestLogLeavesOutUploadKeys(t *testing.T) {
 		}
 		if middleware.GetLogEntry(seen) == nil {
 			t.Fatalf("%s: handler's request has no log entry", target)
+		}
+		if line := logs.String(); !strings.Contains(line, "/api/v1/form-uploads/[upload-key] HTTP/1.1") || strings.Contains(line, "SECRETKEY") {
+			t.Fatalf("%s: access log = %q", target, line)
 		}
 	}
 }
