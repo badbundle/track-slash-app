@@ -158,6 +158,11 @@ source of a user's rights in a project.
   connection in between. At most 4 requests wait on one form and 256 in all;
   one more is refused with 429 (MCP `rate_limited`). A plain status check never
   waits, so it is never refused (`form_wait.go`).
+- **A deleted account has no way back in.** Deleting a user revokes its API
+  tokens, sessions, connector grants and codes, password and passkeys in the
+  same transaction (`DeleteUser`), so none of them rests on the `deleted_at`
+  filter alone. `trackd -create-admin-token` refuses an email that belongs to a
+  deleted account rather than restoring it.
 - **Guesses are budgeted.** Password sign-in, password changes, reauthentication,
   sign-up and OAuth client authentication have per-address and per-identifier
   budgets (`auth_rate_limit.go`). Each purpose keys its identifier budgets
