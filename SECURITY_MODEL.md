@@ -206,6 +206,10 @@ source of a user's rights in a project.
   served by its form's route and by no generic object route, and a file
   nothing owns yet (a pending upload) is served by none. Any new flow that
   stores files must be left out of the generic object routes the same way.
+- **Personal responses are not cached.** Pages rendered for a signed-in user
+  and every stored file, a form's files included and on a public project too,
+  are sent `Cache-Control: private, no-store`. Assets under `/static` are shared and
+  keep their own caching.
 
 ## Accepted trade-offs
 
