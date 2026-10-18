@@ -34,6 +34,7 @@ type Config struct {
 	WebPush              WebPushConfig
 	APNs                 APNsConfig
 	GitHub               GitHubConfig
+	Email                EmailConfig
 }
 
 type DatabaseConfig struct {
@@ -110,6 +111,10 @@ func Load() (Config, error) {
 	if err != nil {
 		return Config{}, err
 	}
+	email, err := loadEmailConfig(publicOrigin)
+	if err != nil {
+		return Config{}, err
+	}
 	cfg := Config{
 		Port:                 LoadPort(),
 		DatabaseURL:          db.DatabaseURL,
@@ -124,6 +129,7 @@ func Load() (Config, error) {
 		WebPush:              webPush,
 		APNs:                 apns,
 		GitHub:               github,
+		Email:                email,
 	}
 	return cfg, nil
 }
