@@ -111,6 +111,9 @@ func (s *Server) uiStoreAnswerFiles(r *http.Request, form model.Form, question m
 	if !parseUploadRequest(parsed, r, maxFileBytes, model.FormMaxAnswerFiles) {
 		return parsed.message(maxFileBytes), ""
 	}
+	// net/http removes only the temp files of the request it was handed, and
+	// middleware has replaced that one by now.
+	defer func() { _ = r.MultipartForm.RemoveAll() }()
 	step = r.FormValue("step")
 	if len(r.MultipartForm.File["file"]) == 0 {
 		return "Choose a file to attach.", step
