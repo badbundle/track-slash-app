@@ -57,6 +57,7 @@ type Server struct {
 	formWaitPoll         time.Duration
 	formWaits            *formWaitLimiter
 	formMedia            FormMediaOptions
+	downloadIdleTimeout  time.Duration
 	previewTermsRequired bool
 	webPushPublicKey     string
 	apnsEnabled          bool
@@ -72,6 +73,9 @@ type Options struct {
 	RequestTimeout     time.Duration
 	AuthRequestTimeout time.Duration
 	UploadTimeout      time.Duration
+	// DownloadIdleTimeout is how long a download may go without progress
+	// before it is cut off. Zero uses the default.
+	DownloadIdleTimeout time.Duration
 	// FormWait bounds waiting for a form to be answered: the longest one
 	// request waits, how often it reads the form again, and how many requests
 	// may wait at once on one form and in total. Zero values use the defaults.
@@ -125,6 +129,10 @@ func NewWithOptions(s *store.Store, hub *realtime.Hub, opts Options) *Server {
 	if uploadTimeout <= 0 {
 		uploadTimeout = 2 * time.Minute
 	}
+	downloadIdleTimeout := opts.DownloadIdleTimeout
+	if downloadIdleTimeout <= 0 {
+		downloadIdleTimeout = 30 * time.Second
+	}
 	formWaitMax := opts.FormWait.Max
 	if formWaitMax <= 0 {
 		formWaitMax = defaultFormWaitMax
@@ -156,6 +164,7 @@ func NewWithOptions(s *store.Store, hub *realtime.Hub, opts Options) *Server {
 		formWaitPoll:         formWaitPoll,
 		formWaits:            newFormWaitLimiter(opts.FormWait.PerForm, opts.FormWait.Total),
 		formMedia:            opts.FormMedia.withDefaults(),
+		downloadIdleTimeout:  downloadIdleTimeout,
 		previewTermsRequired: opts.PreviewTermsRequired,
 		webPushPublicKey:     opts.WebPushPublicKey,
 		apnsEnabled:          opts.APNsEnabled,
