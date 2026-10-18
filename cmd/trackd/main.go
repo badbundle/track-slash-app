@@ -148,6 +148,10 @@ func main() {
 		githubWorker := githubintegration.NewWorker(st, githubService, githubintegration.WorkerOptions{})
 		go githubWorker.Run(ctx)
 	}
+	emailMailer, err := newMailer(cfg.Email)
+	if err != nil {
+		log.Fatalf("email: %v", err)
+	}
 
 	srv := server.NewWithOptions(st, hub, server.Options{
 		CORSAllowedOrigins:   cfg.CORSAllowedOrigins,
@@ -160,6 +164,7 @@ func main() {
 		WebPushPublicKey:     cfg.WebPush.PublicKey,
 		APNsEnabled:          cfg.APNs.Enabled,
 		GitHubIntegration:    githubService,
+		Mailer:               emailMailer,
 	})
 
 	httpSrv := &http.Server{

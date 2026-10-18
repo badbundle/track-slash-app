@@ -14,6 +14,7 @@ import (
 	"github.com/go-chi/cors"
 
 	"github.com/bradleymackey/track-slash/internal/githubintegration"
+	"github.com/bradleymackey/track-slash/internal/mailer"
 	"github.com/bradleymackey/track-slash/internal/passkeys"
 	"github.com/bradleymackey/track-slash/internal/realtime"
 	objectstorage "github.com/bradleymackey/track-slash/internal/storage"
@@ -62,6 +63,9 @@ type Server struct {
 	webPushPublicKey     string
 	apnsEnabled          bool
 	githubIntegration    *githubintegration.Service
+	// mailer is nil when email is off; see emailEnabled.
+	mailer       mailer.Mailer
+	emailLimiter *fixedWindowLimiter
 }
 
 type Options struct {
@@ -90,6 +94,9 @@ type Options struct {
 	WebPushPublicKey     string
 	APNsEnabled          bool
 	GitHubIntegration    *githubintegration.Service
+	// Mailer turns email on. It is ignored without PublicOrigin, because every
+	// link in a message is built from it, never from a request's Host.
+	Mailer mailer.Mailer
 }
 
 type FormWaitOptions struct {
@@ -169,6 +176,8 @@ func NewWithOptions(s *store.Store, hub *realtime.Hub, opts Options) *Server {
 		webPushPublicKey:     opts.WebPushPublicKey,
 		apnsEnabled:          opts.APNsEnabled,
 		githubIntegration:    opts.GitHubIntegration,
+		mailer:               emailMailer(opts),
+		emailLimiter:         newEmailLimiter(),
 	}
 }
 
