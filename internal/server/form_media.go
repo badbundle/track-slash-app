@@ -374,7 +374,14 @@ func (s *Server) streamFormMediaContent(w http.ResponseWriter, r *http.Request, 
 	if !s.requireObjectStorage(w) {
 		return
 	}
-	body, err := s.objectStorage.Open(r.Context(), object.ObjectKey)
+	// As in streamStorageObjectContent, a download has no request deadline
+	// (see isDownloadRequest): opening the file and each read from it must
+	// finish within the idle timeout, or idle cancels the backend's context.
+	ctx, cancel := context.WithCancel(r.Context())
+	defer cancel()
+	idle := time.AfterFunc(s.downloadIdleTimeout, cancel)
+	defer idle.Stop()
+	body, err := s.objectStorage.Open(ctx, object.ObjectKey)
 	if err != nil {
 		writeStorageError(w, err)
 		return
@@ -390,8 +397,12 @@ func (s *Server) streamFormMediaContent(w http.ResponseWriter, r *http.Request, 
 	// into memory first, and never more than the size recorded at upload,
 	// which the form media limit capped.
 	content, ok := body.(io.ReadSeeker)
-	if !ok {
-		data, err := io.ReadAll(io.LimitReader(body, object.ByteSize))
+	if ok {
+		// A seekable body is a local file, which no context can interrupt.
+		idle.Stop()
+	} else {
+		guarded := idleTimeoutReader{body: body, idle: idle, timeout: s.downloadIdleTimeout}
+		data, err := io.ReadAll(io.LimitReader(guarded, object.ByteSize))
 		if err != nil {
 			writeStorageError(w, err)
 			return
@@ -400,6 +411,8 @@ func (s *Server) streamFormMediaContent(w http.ResponseWriter, r *http.Request, 
 	}
 	setStoredContentHeaders(w, object, contentType, disposition)
 	w.Header().Set("Accept-Ranges", "bytes")
+	out, done := newIdleTimeoutWriter(w, s.downloadIdleTimeout)
+	defer done()
 	// No modification time: the ETag is the validator, a hash of the bytes.
-	http.ServeContent(w, r, object.Filename, time.Time{}, content)
+	http.ServeContent(out, r, object.Filename, time.Time{}, content)
 }

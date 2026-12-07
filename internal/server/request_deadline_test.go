@@ -82,6 +82,11 @@ func TestDownloadRequests(t *testing.T) {
 		{method: http.MethodDelete, path: "/api/v1/alice/projects/TRACK/objects/object-1/content", want: false},
 		{method: http.MethodGet, path: "/api/v1/alice/projects/TRACK/objects/object-1", want: false},
 		{method: http.MethodGet, path: "/api/v1/alice/projects/TRACK/context", want: false},
+		{method: http.MethodGet, path: "/api/v1/alice/projects/TRACK/forms/form-1/attachments/object-3/content", want: true},
+		{method: http.MethodGet, path: "/api/v1/form-files/KEY", want: true},
+		{method: http.MethodHead, path: "/api/v1/form-files/KEY", want: true},
+		{method: http.MethodPost, path: "/api/v1/form-uploads/KEY", want: false},
+		{method: http.MethodGet, path: "/api/v1/form-waits/KEY", want: false},
 	} {
 		req := httptest.NewRequest(tt.method, tt.path, nil)
 		if got := isDownloadRequest(req); got != tt.want {
@@ -101,7 +106,7 @@ func TestRequestDeadlineSkipsLongLivedConnectionsAndDownloads(t *testing.T) {
 		}
 		w.WriteHeader(http.StatusNoContent)
 	}))
-	for _, path := range []string{"/api/v1/ws", "/alice/projects/TRACK/attachments/object-1/content"} {
+	for _, path := range []string{"/api/v1/ws", "/alice/projects/TRACK/attachments/object-1/content", "/api/v1/form-files/KEY"} {
 		req := httptest.NewRequest(http.MethodGet, path, nil)
 		recorder := httptest.NewRecorder()
 		handler.ServeHTTP(recorder, req)

@@ -58,9 +58,13 @@ func isLongLivedRequest(path string) bool {
 }
 
 // isDownloadRequest reports whether r fetches stored object bytes: every such
-// route ends in /content. A large file over a slow link can take longer than
-// any fixed deadline, so streamStorageObjectContent cuts a download off only
-// when it stops making progress.
+// route ends in /content, but for a form's download URL, which is only its
+// key. A large file over a slow link can take longer than any fixed deadline,
+// so streamStorageObjectContent and streamFormMediaContent cut a download off
+// only when it stops making progress.
 func isDownloadRequest(r *http.Request) bool {
-	return (r.Method == http.MethodGet || r.Method == http.MethodHead) && strings.HasSuffix(r.URL.Path, "/content")
+	if r.Method != http.MethodGet && r.Method != http.MethodHead {
+		return false
+	}
+	return strings.HasSuffix(r.URL.Path, "/content") || strings.HasPrefix(r.URL.Path, formFileRoutePrefix)
 }

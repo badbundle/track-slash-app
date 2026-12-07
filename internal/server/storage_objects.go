@@ -263,25 +263,47 @@ func setStoredContentHeaders(w http.ResponseWriter, object model.StorageObject, 
 // within timeout, or idle fires and cancels it; each write must finish within
 // timeout, or its write deadline fails it.
 func copyWithIdleTimeout(w http.ResponseWriter, body io.Reader, idle *time.Timer, timeout time.Duration) {
+	out, done := newIdleTimeoutWriter(w, timeout)
+	defer done()
+	_, _ = io.Copy(out, idleTimeoutReader{body: body, idle: idle, timeout: timeout})
+}
+
+// idleTimeoutReader reads a stored object's body. Each read must return within
+// timeout, or idle fires and cancels the context the body was opened with.
+type idleTimeoutReader struct {
+	body    io.Reader
+	idle    *time.Timer
+	timeout time.Duration
+}
+
+func (r idleTimeoutReader) Read(p []byte) (int, error) {
+	r.idle.Reset(r.timeout)
+	n, err := r.body.Read(p)
+	r.idle.Stop()
+	return n, err
+}
+
+// idleTimeoutWriter writes a download to its client. Each write must finish
+// within timeout, or its write deadline fails it, so a client that stops
+// reading cannot hold the download open.
+type idleTimeoutWriter struct {
+	http.ResponseWriter
+	controller *http.ResponseController
+	timeout    time.Duration
+}
+
+// newIdleTimeoutWriter wraps w, and returns what to call when the response
+// ends: the server sets no write timeout of its own, so a deadline left on the
+// connection would carry over to its next request.
+func newIdleTimeoutWriter(w http.ResponseWriter, timeout time.Duration) (idleTimeoutWriter, func()) {
 	controller := http.NewResponseController(w)
-	// The server sets no write timeout of its own, so a deadline left here
-	// would carry over to the next request on the connection.
-	defer func() { _ = controller.SetWriteDeadline(time.Time{}) }()
-	buf := make([]byte, 32*1024)
-	for {
-		idle.Reset(timeout)
-		n, err := body.Read(buf)
-		idle.Stop()
-		if n > 0 {
-			_ = controller.SetWriteDeadline(time.Now().Add(timeout))
-			if _, err := w.Write(buf[:n]); err != nil {
-				return
-			}
-		}
-		if err != nil {
-			return
-		}
-	}
+	return idleTimeoutWriter{ResponseWriter: w, controller: controller, timeout: timeout},
+		func() { _ = controller.SetWriteDeadline(time.Time{}) }
+}
+
+func (w idleTimeoutWriter) Write(p []byte) (int, error) {
+	_ = w.controller.SetWriteDeadline(time.Now().Add(w.timeout))
+	return w.ResponseWriter.Write(p)
 }
 
 func (s *Server) cleanupStorageObject(ctx context.Context, object model.StorageObject) {
