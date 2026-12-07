@@ -179,6 +179,11 @@ type mcpProjectInsightsInput struct {
 	Sprint string `json:"sprint,omitempty" jsonschema:"sprint ref for the sprint burn-up, for example sprint-3; defaults to the active sprint, then the latest completed sprint in range"`
 }
 
+type mcpProjectTimelineInput struct {
+	mcpProjectInput
+	Range string `json:"range,omitempty" jsonschema:"one of 2w, 30d, 90d, all; how far back completed work and completed sprints reach; defaults to 30d"`
+}
+
 type mcpProjectProgressInput struct {
 	mcpProjectInput
 	CompletedWithin string `json:"completed_within,omitempty" jsonschema:"how far back to list completed issues: one of 1d, 7d, 14d, 30d; defaults to 7d"`
@@ -514,7 +519,7 @@ func (s *Server) verifyMCPBearerToken(ctx context.Context, raw string, _ *http.R
 
 func (s *Server) newMCPServer() *mcp.Server {
 	srv := mcp.NewServer(&mcp.Implementation{Name: "track-slash", Version: "v1"}, &mcp.ServerOptions{
-		Instructions: "Use trackslash tools to read and update issue-tracking data. Prefer refs like KEY-123, sprint-1, tag-1, link-1, context-1, whiteboard-1, object-1.",
+		Instructions: "Use trackslash tools to read and update issue-tracking data. Prefer refs like KEY-123, sprint-1, tag-1, link-1, context-1, whiteboard-1, form-1, object-1. When work is blocked on a person's decisions, ask them with track_create_form.",
 	})
 
 	readOnly, add, write := mcpReadOnly, mcpAdditive, mcpDestructive
@@ -540,6 +545,7 @@ func (s *Server) newMCPServer() *mcp.Server {
 	addMCPTool(srv, "track_list_project_assignees", "List assignable users for project.", readOnly, s.mcpListProjectAssignees)
 	addMCPTool(srv, "track_get_project_stats", "Get project issue status stats.", readOnly, s.mcpGetProjectStats)
 	addMCPTool(srv, "track_get_project_insights", "Get project insight series built from history: burn-up and cumulative flow, created vs resolved, cycle time, sprint burn-up, and sprint velocity.", readOnly, s.mcpGetProjectInsights)
+	addMCPTool(srv, "track_get_project_timeline", "Get a project's work as a Gantt timeline: each top-level issue with the bar it is drawn as, from when work started (its first move to In progress, else its sprint's start, else when it was filed) to when it was completed, or while open to its due date or sprint end, and to today at least while in progress. With sprints on, issues are grouped by sprint: completed sprints in range, the active sprint, then planned sprints, then work in no sprint. Open To do issues with no due date and no sprint have no bar; unscheduled counts them.", readOnly, s.mcpGetProjectTimeline)
 	addMCPTool(srv, "track_get_project_progress", "Get what a project is working on now: top-level issues in progress, highest priority first, and issues completed within a window (Done or Closed, including won't-do and duplicates), most recently completed first, each with completed_at.", readOnly, s.mcpGetProjectProgress)
 	addMCPTool(srv, "track_list_project_changelog", "List project changelog entries.", readOnly, s.mcpListProjectChangelog)
 
@@ -547,7 +553,7 @@ func (s *Server) newMCPServer() *mcp.Server {
 	addMCPTool(srv, "track_list_issues", "List project issues. Filter workers by agent for issues meant for an agent, or by human for issues waiting on a person. Private issues are listed to project members only. In a help desk you are not a member of, lists only the issues you reported, newest first, as their reporter sees them; filters are ignored.", readOnly, s.mcpListIssues)
 	addMCPTool(srv, "track_list_deleted_issues", "List deleted project issues.", readOnly, s.mcpListDeletedIssues)
 	addMCPTool(srv, "track_batch_get_issues", "Get visible issues by refs.", readOnly, s.mcpBatchIssues)
-	addMCPTool(srv, "track_get_issue", "Get issue by ref. The reporter of an issue in a help desk, or of a private issue in a project they are not a member of, gets only its title, description, status (open, in_progress or closed) and times. A private issue is not_found to anyone else outside the project.", readOnly, s.mcpGetIssue)
+	addMCPTool(srv, "track_get_issue", "Get issue by ref. The reporter of an issue in a help desk, or of a private issue in a project they are not a member of, gets only its title, description, status (open, in_progress or closed) and times. A private issue is not_found to anyone else outside the project. Members also get open_forms, the refs of forms still waiting on a person for this issue.", readOnly, s.mcpGetIssue)
 	addMCPTool(srv, "track_update_issue", "Update issue fields. A field left out or sent as null stays as it is; clear worker, assignee_id, reporter_id, sprint, due_date and repeat with their clear_ flags. worker says who is meant to complete the issue: agent or human. If you cannot finish an issue and a person has to step in, set worker to human and add a comment saying what they need to do. repeat changes how an issue repeats and clear_repeat stops it. Completing a repeating issue creates its next repetition, which the result's repeat.next names; if the next date had already passed, it is skipped and listed in repeat.next.skipped_dates.", write, s.mcpUpdateIssue)
 	addMCPTool(srv, "track_delete_issue", "Soft-delete issue.", write, s.mcpDeleteIssue)
 	addMCPTool(srv, "track_restore_issue", "Restore deleted issue.", write, s.mcpRestoreIssue)
@@ -603,6 +609,15 @@ func (s *Server) newMCPServer() *mcp.Server {
 	addMCPTool(srv, "track_create_whiteboard_page", "Create a free-form project whiteboard page. Whiteboard pages are never linked to issues.", add, s.mcpCreateWhiteboardPage)
 	addMCPTool(srv, "track_update_whiteboard_page", "Update a project whiteboard page title or Markdown body.", write, s.mcpUpdateWhiteboardPage)
 	addMCPTool(srv, "track_delete_whiteboard_page", "Delete a project whiteboard page.", write, s.mcpDeleteWhiteboardPage)
+
+	addMCPTool(srv, "track_create_form", mcpCreateFormDescription, add, s.mcpCreateForm)
+	addMCPTool(srv, "track_create_form_upload_url", mcpCreateFormUploadURLDescription, add, s.mcpCreateFormUploadURL)
+	addMCPTool(srv, "track_create_form_file_url", mcpCreateFormFileURLDescription, readOnly, s.mcpCreateFormFileURL)
+	addMCPTool(srv, "track_get_form", "Get a form: its status, and in responses each question paired with the person's answer, where changed_from_default marks an answer that differs from the one you suggested. Once you have used a submitted form's answers, call track_acknowledge_form so the person can see they were picked up. Set wait_seconds to wait for the person: the call is held while the form is still open, for 50 seconds at most, and returns as soon as it is submitted or cancelled. Set include_definition to also get the questions as they were defined and the raw answers by question id. attachments lists the files you put in the form, each with its kind (image, audio, video or file) and a url a member opens. Each response lists in files the files the person attached to their answer, in the same shape; fetch one with track_create_form_file_url. A form's files are deleted 30 days after it is picked up or cancelled, and media_removed_at says when.", readOnly, s.mcpGetForm)
+	addMCPTool(srv, "track_list_forms", "List a project's forms, newest first, without their questions. Filter by statuses (open, submitted, acknowledged, cancelled), by issue, or by assignee_id. Forms are for project members only.", readOnly, s.mcpListForms)
+	addMCPTool(srv, "track_list_inbox", "List the forms addressed to you across your projects: state todo (open, longest-waiting first, the default) or done (submitted, picked up or cancelled, most recently changed first).", readOnly, s.mcpListInbox)
+	addMCPTool(srv, "track_acknowledge_form", "Mark a submitted form picked up, once its answers have been read and used. Its answers can no longer change after that.", write, s.mcpAcknowledgeForm)
+	addMCPTool(srv, "track_cancel_form", "Withdraw a form that is open or submitted and not yet picked up, for example when its questions no longer need an answer. A form's questions can't be edited: to change them, cancel it and create another.", write, s.mcpCancelForm)
 
 	addMCPTool(srv, "track_create_object", "Upload project storage object from base64 content.", add, s.mcpCreateObject)
 	addMCPTool(srv, "track_list_objects", "List project storage objects.", readOnly, s.mcpListObjects)
@@ -1595,6 +1610,30 @@ func (s *Server) mcpGetProjectInsights(ctx context.Context, req *mcp.CallToolReq
 	return mcpToolOutput{"insights": insights}, nil
 }
 
+func (s *Server) mcpGetProjectTimeline(ctx context.Context, req *mcp.CallToolRequest, input mcpProjectTimelineInput) (mcpToolOutput, error) {
+	ctx, auth, err := s.mcpAuth(ctx, req)
+	if err != nil {
+		return nil, err
+	}
+	project, err := s.mcpProject(ctx, auth, input.mcpProjectInput)
+	if err != nil {
+		return nil, err
+	}
+	rng, err := parseTimelineRange(input.Range)
+	if err != nil {
+		return nil, validationError(err.Error())
+	}
+	includePrivate, err := s.readsPrivateIssues(ctx, auth.User, project.ID)
+	if err != nil {
+		return nil, err
+	}
+	timeline, err := s.projectTimeline(ctx, project, rng, time.Now(), includePrivate)
+	if err != nil {
+		return nil, err
+	}
+	return mcpToolOutput{"timeline": timeline}, nil
+}
+
 func (s *Server) mcpGetProjectProgress(ctx context.Context, req *mcp.CallToolRequest, input mcpProjectProgressInput) (mcpToolOutput, error) {
 	ctx, auth, err := s.mcpAuth(ctx, req)
 	if err != nil {
@@ -2066,7 +2105,11 @@ func (s *Server) mcpGetIssue(ctx context.Context, req *mcp.CallToolRequest, inpu
 	if !permissions.CanRead {
 		return mcpToolOutput{"issue": model.NewReporterIssue(issue)}, nil
 	}
-	return mcpToolOutput{"issue": issue}, nil
+	out, err := s.memberIssue(ctx, permissions, issue)
+	if err != nil {
+		return nil, err
+	}
+	return mcpToolOutput{"issue": out}, nil
 }
 
 func (s *Server) mcpUpdateIssue(ctx context.Context, req *mcp.CallToolRequest, input mcpUpdateIssueInput) (mcpToolOutput, error) {
@@ -4368,6 +4411,13 @@ func (s *Server) addMCPResources(srv *mcp.Server) {
 		URITemplate: "track://whiteboard/{owner}/{key}/{page}",
 	}, handler)
 	srv.AddResourceTemplate(&mcp.ResourceTemplate{
+		Name:        "track_form",
+		Title:       "track form",
+		Description: "Form with its questions and answers by owner, key, and form ref. Project members only.",
+		MIMEType:    "application/json",
+		URITemplate: "track://form/{owner}/{key}/{form}",
+	}, handler)
+	srv.AddResourceTemplate(&mcp.ResourceTemplate{
 		Name:        "track_object",
 		Title:       "track object metadata",
 		Description: "Storage object metadata by owner, key, and object ref.",
@@ -4445,6 +4495,15 @@ func (s *Server) readMCPResource(ctx context.Context, req *mcp.ReadResourceReque
 			return nil, mcpResourceError(uri, err)
 		}
 		return mcpJSONResource(uri, page)
+	case "form":
+		if len(parts) != 3 {
+			return nil, mcp.ResourceNotFoundError(uri)
+		}
+		form, _, err := s.mcpForm(ctx, auth, mcpFormInput{mcpProjectInput: mcpProjectInput{Owner: parts[0], Key: parts[1]}, Form: parts[2]})
+		if err != nil {
+			return nil, mcpResourceError(uri, err)
+		}
+		return mcpJSONResource(uri, s.formResponse(form))
 	case "object":
 		if len(parts) != 3 {
 			return nil, mcp.ResourceNotFoundError(uri)

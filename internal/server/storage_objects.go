@@ -5,6 +5,7 @@ import (
 	"errors"
 	"io"
 	"mime"
+	"mime/multipart"
 	"net/http"
 	"path"
 	"strconv"
@@ -50,38 +51,80 @@ func (s *Server) createStorageObject(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) createStorageObjectFromRequest(w http.ResponseWriter, r *http.Request, projectID, userID uuid.UUID) (model.StorageObject, bool) {
-	contentType := strings.ToLower(strings.TrimSpace(r.Header.Get("Content-Type")))
-	if !strings.HasPrefix(contentType, "multipart/form-data") {
-		writeError(w, http.StatusBadRequest, "multipart file required")
-		return model.StorageObject{}, false
-	}
+	return s.storeUploadedObject(w, r, projectID, userID, s.objectStorage.MaxUploadBytes(), nil, s.store.CreateStorageObject)
+}
 
-	r.Body = http.MaxBytesReader(w, r.Body, s.objectStorage.MaxUploadBytes()+storageMultipartOverheadBytes)
-	if err := r.ParseMultipartForm(storageMultipartMemoryBytes); err != nil {
-		var maxBytesErr *http.MaxBytesError
-		if errors.As(err, &maxBytesErr) {
-			writeError(w, http.StatusRequestEntityTooLarge, "file too large")
-			return model.StorageObject{}, false
-		}
-		writeError(w, http.StatusBadRequest, "unable to read upload")
+// storeUploadedObject reads the multipart `file` of a request, writes its
+// bytes to object storage and records them with create, which is
+// CreateStorageObject for an ordinary upload. A file over maxFileBytes is
+// refused with 413. If create fails, the bytes are deleted again. declare, when
+// set, may replace the type the uploader declared, given the filename.
+func (s *Server) storeUploadedObject(w http.ResponseWriter, r *http.Request, projectID, userID uuid.UUID, maxFileBytes int64, declare func(filename, declared string) string, create func(context.Context, store.CreateStorageObjectParams) (model.StorageObject, error)) (model.StorageObject, bool) {
+	if !parseUploadRequest(w, r, maxFileBytes, 1) {
 		return model.StorageObject{}, false
 	}
-	// net/http removes only the temp files of the request it was handed, and
-	// middleware has replaced that one by now.
-	defer func() { _ = r.MultipartForm.RemoveAll() }()
+	defer removeUploadTempFiles(r)
 	file, header, err := r.FormFile("file")
 	if err != nil {
 		writeError(w, http.StatusBadRequest, "file required")
 		return model.StorageObject{}, false
 	}
 	defer file.Close()
+	return s.storeUploadedFile(w, r, file, header, projectID, userID, maxFileBytes, declare, create)
+}
+
+// parseUploadRequest reads a multipart request that carries up to files files
+// of at most maxFileBytes each, and answers the request itself when it cannot.
+// Only storageMultipartMemoryBytes of it is held in memory and the rest is
+// spooled to temp files, which the caller removes with removeUploadTempFiles
+// once it is done with the files.
+func parseUploadRequest(w http.ResponseWriter, r *http.Request, maxFileBytes int64, files int) bool {
+	contentType := strings.ToLower(strings.TrimSpace(r.Header.Get("Content-Type")))
+	if !strings.HasPrefix(contentType, "multipart/form-data") {
+		writeError(w, http.StatusBadRequest, "multipart file required")
+		return false
+	}
+	limit := maxFileBytes*int64(files) + storageMultipartOverheadBytes
+	r.Body = http.MaxBytesReader(w, r.Body, limit)
+	if err := r.ParseMultipartForm(storageMultipartMemoryBytes); err != nil {
+		var maxBytesErr *http.MaxBytesError
+		if errors.As(err, &maxBytesErr) {
+			writeError(w, http.StatusRequestEntityTooLarge, "file too large")
+			return false
+		}
+		writeError(w, http.StatusBadRequest, "unable to read upload")
+		return false
+	}
+	return true
+}
+
+// removeUploadTempFiles removes the temp files parseUploadRequest spooled. net/http
+// removes only those of the request it was handed, and middleware has replaced
+// that one by now.
+func removeUploadTempFiles(r *http.Request) {
+	if r.MultipartForm != nil {
+		_ = r.MultipartForm.RemoveAll()
+	}
+}
+
+// storeUploadedFile writes one uploaded file's bytes to object storage and
+// records them with create. See storeUploadedObject. The caller closes file.
+func (s *Server) storeUploadedFile(w http.ResponseWriter, r *http.Request, file multipart.File, header *multipart.FileHeader, projectID, userID uuid.UUID, maxFileBytes int64, declare func(filename, declared string) string, create func(context.Context, store.CreateStorageObjectParams) (model.StorageObject, error)) (model.StorageObject, bool) {
+	if header.Size > maxFileBytes {
+		writeError(w, http.StatusRequestEntityTooLarge, "file too large")
+		return model.StorageObject{}, false
+	}
 
 	filename, err := normalizeStorageObjectFilename(header.Filename)
 	if err != nil {
 		writeError(w, http.StatusBadRequest, err.Error())
 		return model.StorageObject{}, false
 	}
-	contentType, err = storageUploadContentType(file, header.Header.Get("Content-Type"))
+	declared := header.Header.Get("Content-Type")
+	if declare != nil {
+		declared = declare(filename, declared)
+	}
+	contentType, err := storageUploadContentType(file, declared)
 	if err != nil {
 		writeError(w, http.StatusBadRequest, err.Error())
 		return model.StorageObject{}, false
@@ -93,7 +136,7 @@ func (s *Server) createStorageObjectFromRequest(w http.ResponseWriter, r *http.R
 		writeStorageError(w, err)
 		return model.StorageObject{}, false
 	}
-	created, err := s.store.CreateStorageObject(r.Context(), store.CreateStorageObjectParams{
+	created, err := create(r.Context(), store.CreateStorageObjectParams{
 		ID:          objectID,
 		ProjectID:   projectID,
 		Backend:     stored.Backend,
@@ -201,8 +244,16 @@ func (s *Server) streamStorageObjectContent(w http.ResponseWriter, r *http.Reque
 			disposition = "inline"
 		}
 	}
-	w.Header().Set("Content-Type", contentType)
+	setStoredContentHeaders(w, object, contentType, disposition)
 	w.Header().Set("Content-Length", strconv.FormatInt(object.ByteSize, 10))
+	w.WriteHeader(http.StatusOK)
+	copyWithIdleTimeout(w, body, idle, s.downloadIdleTimeout)
+}
+
+// setStoredContentHeaders sets the type, validator and protective headers
+// every upload is served with.
+func setStoredContentHeaders(w http.ResponseWriter, object model.StorageObject, contentType, disposition string) {
+	w.Header().Set("Content-Type", contentType)
 	w.Header().Set("ETag", `"`+object.SHA256+`"`)
 	// Every file is served through an access check, even on a public project,
 	// where a block still applies, so none is kept by a cache.
@@ -213,8 +264,6 @@ func (s *Server) streamStorageObjectContent(w http.ResponseWriter, r *http.Reque
 	w.Header().Add("Content-Security-Policy", "default-src 'none'; sandbox")
 	w.Header().Set("Cross-Origin-Resource-Policy", "same-origin")
 	w.Header().Set("Content-Disposition", mime.FormatMediaType(disposition, map[string]string{"filename": object.Filename}))
-	w.WriteHeader(http.StatusOK)
-	copyWithIdleTimeout(w, body, idle, s.downloadIdleTimeout)
 }
 
 // copyWithIdleTimeout copies body to w. Each read from body must return
@@ -226,13 +275,12 @@ func copyWithIdleTimeout(w http.ResponseWriter, body io.Reader, idle *time.Timer
 	// would carry over to the next request on the connection.
 	defer func() { _ = controller.SetWriteDeadline(time.Time{}) }()
 	buf := make([]byte, 32*1024)
+	reader := idleReader{r: body, idle: idle, timeout: timeout}
+	writer := deadlineWriter{ResponseWriter: w, controller: controller, timeout: timeout}
 	for {
-		idle.Reset(timeout)
-		n, err := body.Read(buf)
-		idle.Stop()
+		n, err := reader.Read(buf)
 		if n > 0 {
-			_ = controller.SetWriteDeadline(time.Now().Add(timeout))
-			if _, err := w.Write(buf[:n]); err != nil {
+			if _, err := writer.Write(buf[:n]); err != nil {
 				return
 			}
 		}
@@ -240,6 +288,44 @@ func copyWithIdleTimeout(w http.ResponseWriter, body io.Reader, idle *time.Timer
 			return
 		}
 	}
+}
+
+// idleReader arms idle for each read from r, so a read that stalls for
+// timeout fires it and cancels the download. Between reads it is stopped.
+type idleReader struct {
+	r       io.Reader
+	idle    *time.Timer
+	timeout time.Duration
+}
+
+func (i idleReader) Read(p []byte) (int, error) {
+	i.idle.Reset(i.timeout)
+	n, err := i.r.Read(p)
+	i.idle.Stop()
+	return n, err
+}
+
+// idleReadSeeker is an idleReader for a body http.ServeContent can seek.
+type idleReadSeeker struct {
+	idleReader
+	s io.Seeker
+}
+
+func (i idleReadSeeker) Seek(offset int64, whence int) (int64, error) {
+	return i.s.Seek(offset, whence)
+}
+
+// deadlineWriter gives each write timeout to finish, so a client that stops
+// reading fails the download instead of holding it open.
+type deadlineWriter struct {
+	http.ResponseWriter
+	controller *http.ResponseController
+	timeout    time.Duration
+}
+
+func (d deadlineWriter) Write(p []byte) (int, error) {
+	_ = d.controller.SetWriteDeadline(time.Now().Add(d.timeout))
+	return d.ResponseWriter.Write(p)
 }
 
 func (s *Server) cleanupStorageObject(ctx context.Context, object model.StorageObject) {

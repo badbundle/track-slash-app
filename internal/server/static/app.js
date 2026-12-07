@@ -1225,6 +1225,15 @@
       if (toggle instanceof HTMLElement) toggle.click();
     });
   };
+  // The seek and volume sliders inside a browser's own audio and video controls
+  // fire input and change events that bubble out of the player to the form
+  // around it, which autosaves on both. A player is never an answer, so stop
+  // them here, before the form sees them.
+  for (const type of ["input", "change"]) {
+    document.addEventListener(type, (event) => {
+      if (event.target instanceof HTMLMediaElement) event.stopPropagation();
+    }, true);
+  }
   document.body.addEventListener("input", (event) => {
     if (!(event.target instanceof Element)) return;
     const textarea = event.target.closest("[data-autogrow-textarea]");
@@ -1307,6 +1316,12 @@
     if (copyMarkdown) {
       event.preventDefault();
       writeClipboardText(copyMarkdown.dataset.markdown || "").then(() => showCopied(copyMarkdown)).catch(() => {});
+      return;
+    }
+    const copyText = event.target.closest("[data-copy-text]");
+    if (copyText) {
+      event.preventDefault();
+      writeClipboardText(copyText.dataset.copyText || "").then(() => showCopied(copyText)).catch(() => {});
       return;
     }
     const removeAttachment = event.target.closest("[data-attachment-remove]");
@@ -1753,11 +1768,46 @@
     syncChangelogRealtime();
     syncPushNotifications(root);
     initInsightCharts(root);
+    // A form refused at Done marks the questions that need an answer; bring
+    // the first into view.
+    const unanswered = root.querySelector && root.querySelector("[data-form-unanswered]");
+    if (unanswered) unanswered.scrollIntoView({ block: "center" });
+    // Moving between the steps of a form puts focus on the new step's heading.
+    // An ordinary page load or history restore leaves focus alone.
+    if (formStepNavPending) {
+      formStepNavPending = false;
+      const heading = root.querySelector && root.querySelector("[data-form-step-heading]");
+      if (heading) heading.focus();
+    }
   };
+  let formStepNavPending = false;
+  document.body.addEventListener("htmx:beforeRequest", (event) => {
+    const el = event.detail && event.detail.elt;
+    if (el && el.closest && el.closest("[data-form-step-nav]")) formStepNavPending = true;
+  });
+  // An autosave answers with out-of-band fragments only, so give them icons too.
+  // An autosave that finishes after the person moved to another step must not
+  // put that step's footer back.
+  document.body.addEventListener("htmx:oobBeforeSwap", (event) => {
+    const incoming = event.detail && event.detail.fragment && event.detail.fragment.firstElementChild;
+    const current = event.target;
+    if (!incoming || incoming.id !== "form-footer" || !current || current.id !== "form-footer") return;
+    if (incoming.dataset.formStep !== current.dataset.formStep) event.preventDefault();
+  });
+  document.body.addEventListener("htmx:oobAfterSwap", () => createIcons());
   document.body.addEventListener("htmx:afterSwap", (event) => {
     restoreIssueListControls(event.target);
     setUpContent(event.target);
     window.setTimeout(() => focusClientModal(document.querySelector("[data-client-modal]:not(.hidden)")), 0);
+  });
+  // The history snapshot is markup, which drops what a person has answered on
+  // a form step. Write the live values into the markup so Back shows them.
+  document.body.addEventListener("htmx:beforeHistorySave", () => {
+    const panel = (mainContent || document).querySelector("[data-form-panel]");
+    if (!panel) return;
+    panel.querySelectorAll("input[type=checkbox], input[type=radio]").forEach((input) => input.toggleAttribute("checked", input.checked));
+    panel.querySelectorAll("input[type=text]").forEach((input) => input.setAttribute("value", input.value));
+    panel.querySelectorAll("textarea").forEach((area) => { area.textContent = area.value; });
   });
   document.body.addEventListener("htmx:historyRestore", () => {
     // A snapshot saved while the whole body was the history element holds
@@ -1769,6 +1819,24 @@
     // The tooltip's control may be gone, and no pointerout will say so.
     hideAppTooltip();
     setUpContent(mainContent || document);
+  });
+  // The Inbox count in the sidebar is refreshed once a minute while the page
+  // is visible, and when the tab is shown again, so a form that arrives while
+  // someone has the app open appears without a reload. The timer starts once
+  // here, not on every content swap. The request targets the link itself, so
+  // it neither shows the navigation bar nor changes the address. The swap runs
+  // setUpContent, which restores the link's current-page state and its icon.
+  const inboxRefreshEvery = 60000;
+  const inboxRefreshMinGap = 15000;
+  let inboxRefreshedAt = 0;
+  const refreshInboxCount = () => {
+    if (document.hidden || !window.htmx || !document.getElementById("sidebar-inbox")) return;
+    inboxRefreshedAt = Date.now();
+    window.htmx.ajax("GET", "/inbox/count", { target: "#sidebar-inbox", swap: "outerHTML" });
+  };
+  window.setInterval(refreshInboxCount, inboxRefreshEvery);
+  document.addEventListener("visibilitychange", () => {
+    if (!document.hidden && Date.now() - inboxRefreshedAt >= inboxRefreshMinGap) refreshInboxCount();
   });
   const setUpPage = () => {
     setUpContent();

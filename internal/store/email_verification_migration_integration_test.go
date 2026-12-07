@@ -10,7 +10,7 @@ import (
 	"github.com/bradleymackey/track-slash/internal/testutil"
 )
 
-// Migration 0061 makes only verified addresses unique. Rolling it back
+// Migration 0066 makes only verified addresses unique. Rolling it back
 // restores the old constraint, so where several accounts share an address one
 // of them keeps it: a live account before a deleted one, then a verified one,
 // then the oldest.
@@ -20,8 +20,8 @@ func TestEmailVerificationMigrationRollback(t *testing.T) {
 	if err := goose.SetDialect("postgres"); err != nil {
 		t.Fatalf("goose.SetDialect: %v", err)
 	}
-	if err := goose.UpTo(db.SQL, ".", 61); err != nil {
-		t.Fatalf("goose.UpTo(61): %v", err)
+	if err := goose.UpTo(db.SQL, ".", 66); err != nil {
+		t.Fatalf("goose.UpTo(66): %v", err)
 	}
 	insert := func(username, email string, verified, deleted bool) string {
 		t.Helper()
@@ -89,7 +89,7 @@ func TestEmailVerificationMigrationRollback(t *testing.T) {
 	if err := db.SQL.QueryRow(`SELECT count(*) FROM pg_tables WHERE tablename = 'email_verifications'`).Scan(&tables); err != nil || tables != 0 {
 		t.Fatalf("email_verifications after rollback = %d, %v", tables, err)
 	}
-	if err := goose.UpTo(db.SQL, ".", 61); err != nil {
-		t.Fatalf("goose.UpTo(61) again: %v", err)
+	if err := goose.UpTo(db.SQL, ".", 66); err != nil {
+		t.Fatalf("goose.UpTo(66) again: %v", err)
 	}
 }

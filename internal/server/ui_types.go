@@ -38,11 +38,14 @@ type uiShellData struct {
 	Background        model.BackgroundPreset
 	SidebarFavorites  uiSidebarFavoritesData
 	SidebarRecents    uiSidebarRecentsData
+	SidebarInbox      uiSidebarInboxData
+	InboxPanel        *uiInboxPanelData
 	SidebarActive     uiSidebarState
 	WorkPanel         *uiWorkPanelData
 	ProjectsPanel     *uiProjectsPanelData
 	NewProjectPanel   *uiNewProjectPanelData
 	NewIssuePanel     *uiNewIssuePanelData
+	FormPanel         *uiFormPanelData
 	HelpDeskPanel     *uiHelpDeskPanelData
 	ProjectPanel      *uiProjectPanelData
 	DeletedPanel      *uiDeletedIssuesPanelData
@@ -72,6 +75,14 @@ type uiSidebarRecentsData struct {
 	Issues        []model.Issue
 	ActiveIssueID uuid.UUID
 	OOB           bool
+}
+
+// uiSidebarInboxData is the sidebar's Inbox link: how many forms are waiting on
+// the signed-in user. Active marks the link on the Inbox page itself.
+type uiSidebarInboxData struct {
+	Count  int
+	Active bool
+	OOB    bool
 }
 
 type uiSidebarFavoritesData struct {
@@ -127,6 +138,8 @@ type uiBreadcrumbItem struct {
 	HXGet    string
 	IssueKey bool
 	Current  bool
+	// Plain is a crumb with nowhere to go yet: text, not a link.
+	Plain bool
 }
 
 type uiIssueItem struct {
@@ -492,6 +505,8 @@ type uiTabItem struct {
 	HXSwap         string
 	Active         bool
 	MobileOverflow bool
+	// Count shows a count-badge after the label when it is above zero.
+	Count int
 }
 
 type uiWorkPanelData struct {
@@ -583,16 +598,20 @@ type uiProjectPanelData struct {
 	ChangelogPage                   uiProjectChangelogPageData
 	ProjectStats                    model.ProjectStats
 	Insights                        *uiProjectInsightsData
-	Progress                        *uiProjectProgressData
-	ProgressNotice                  string
-	Tags                            []model.IssueTag
-	ContextItems                    []uiProjectContextItem
-	ContextHasMore                  bool
-	ContextManager                  *uiContextManagerData
-	Whiteboard                      *uiWhiteboardData
-	DeleteNotice                    *uiIssueDeleteNotice
-	SprintIssuesHasMore             bool
-	PlannedHasMore                  bool
+	Timeline                        *uiProjectTimelineData
+	Forms                           *uiProjectFormsData
+	// CanReadMembersOnly shows the Forms menu item, which is the members'.
+	CanReadMembersOnly  bool
+	Progress            *uiProjectProgressData
+	ProgressNotice      string
+	Tags                []model.IssueTag
+	ContextItems        []uiProjectContextItem
+	ContextHasMore      bool
+	ContextManager      *uiContextManagerData
+	Whiteboard          *uiWhiteboardData
+	DeleteNotice        *uiIssueDeleteNotice
+	SprintIssuesHasMore bool
+	PlannedHasMore      bool
 }
 
 const uiIssueListDefaultSort = store.ListIssuesSortUpdated
@@ -726,16 +745,18 @@ type uiIssuePanelData struct {
 	CommentVisibility       model.CommentVisibility
 	CommentEditVisibility   model.CommentVisibility
 	// HelpDesk names the reporter as the one a shared comment reaches.
-	HelpDesk          bool
-	Links             []uiIssueLinkItem
-	LinksHasMore      bool
-	AddLink           bool
-	EditLinkID        uuid.UUID
-	LinkTarget        string
-	LinkRelation      string
-	LinkError         string
-	Contexts          []model.ProjectContext
-	ContextsHasMore   bool
+	HelpDesk        bool
+	Links           []uiIssueLinkItem
+	LinksHasMore    bool
+	AddLink         bool
+	EditLinkID      uuid.UUID
+	LinkTarget      string
+	LinkRelation    string
+	LinkError       string
+	Contexts        []model.ProjectContext
+	ContextsHasMore bool
+	// IssueForms is set for members only, and only when the issue has forms.
+	IssueForms        *uiIssueFormsData
 	EditTags          bool
 	TagModalAttached  []model.IssueTag
 	TagModalAvailable []model.IssueTag

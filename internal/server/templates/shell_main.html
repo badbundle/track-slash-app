@@ -12,12 +12,16 @@
       {{template "error-panel" .ErrorPanel}}
       {{else if .WorkPanel}}
       {{template "work-panel" .WorkPanel}}
+      {{else if .InboxPanel}}
+      {{template "inbox-panel" .InboxPanel}}
       {{else if .ProjectsPanel}}
       {{template "projects-panel" .ProjectsPanel}}
       {{else if .NewProjectPanel}}
       {{template "new-project-panel" .NewProjectPanel}}
       {{else if .NewIssuePanel}}
       {{template "new-issue-panel" .NewIssuePanel}}
+      {{else if .FormPanel}}
+      {{template "form-panel" .FormPanel}}
       {{else if .HelpDeskPanel}}
       {{template "helpdesk-panel" .HelpDeskPanel}}
       {{else if .ProjectPanel}}

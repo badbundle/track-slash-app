@@ -10,7 +10,7 @@ import (
 	"github.com/bradleymackey/track-slash/internal/testutil"
 )
 
-// Migration 0057 keeps the earlier changelog entries of comments deleted
+// Migration 0064 keeps the earlier changelog entries of comments deleted
 // before it to members, and rolling it back leaves them that way.
 func TestMembersOnlyFlagsMigration(t *testing.T) {
 	db := testutil.NewEmptyDatabase(t)
@@ -18,8 +18,8 @@ func TestMembersOnlyFlagsMigration(t *testing.T) {
 	if err := goose.SetDialect("postgres"); err != nil {
 		t.Fatalf("goose.SetDialect: %v", err)
 	}
-	if err := goose.UpTo(db.SQL, ".", 56); err != nil {
-		t.Fatalf("goose.UpTo(56): %v", err)
+	if err := goose.UpTo(db.SQL, ".", 63); err != nil {
+		t.Fatalf("goose.UpTo(63): %v", err)
 	}
 	var userID, projectID, issueID, commentID string
 	if err := db.SQL.QueryRow(`
@@ -64,15 +64,15 @@ func TestMembersOnlyFlagsMigration(t *testing.T) {
 		}
 	}
 
-	if err := goose.UpTo(db.SQL, ".", 57); err != nil {
-		t.Fatalf("goose.UpTo(57): %v", err)
+	if err := goose.UpTo(db.SQL, ".", 64); err != nil {
+		t.Fatalf("goose.UpTo(64): %v", err)
 	}
 	check("after migrating")
-	if err := goose.DownTo(db.SQL, ".", 56); err != nil {
-		t.Fatalf("goose.DownTo(56): %v", err)
+	if err := goose.DownTo(db.SQL, ".", 63); err != nil {
+		t.Fatalf("goose.DownTo(63): %v", err)
 	}
 	check("after rolling back")
-	if err := goose.UpTo(db.SQL, ".", 57); err != nil {
-		t.Fatalf("goose.UpTo(57) again: %v", err)
+	if err := goose.UpTo(db.SQL, ".", 64); err != nil {
+		t.Fatalf("goose.UpTo(64) again: %v", err)
 	}
 }

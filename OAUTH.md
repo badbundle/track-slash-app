@@ -112,6 +112,21 @@ administration (`/users`, `track_*_user`). A connector that could set the
 password or add a passkey would own a way in that outlives its revocation. A
 display name is not a credential, so a connector may still change that.
 
+**A connector cannot answer a form.** A form is how an agent asks a person for a
+decision, so the answer has to come from the person. `answerableFormFromRoute`
+refuses a token whose kind is `oauth` on the routes that save a form's answers,
+attach or remove an answer's file, submit it and reopen it, even when the
+connector acts for the form's assignee, and MCP has no tool for any of them.
+Attaching a file is answering. A connector can still create a form, read its
+answers and mark it picked up. It can also make a download URL
+(`track_create_form_file_url`) for a file of a form, the person's answer files
+included, because reading is allowed. Creating one gives it the form's wait
+URL, which tells it when the person has answered and shows only the form's
+status. It can also create an upload URL (`track_create_form_upload_url`) for
+the files a form carries. The URL takes files into the connector's own pending
+uploads and nothing else. See "A person answers a form" in
+[SECURITY_MODEL.md](SECURITY_MODEL.md).
+
 **A connector's token is not a browser session.** `uiAuthMiddleware` rejects the
 `oauth` kind. The UI's CSRF token is derived from whatever value sits in the
 session cookie, so anything holding a raw access token could otherwise drive the

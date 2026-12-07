@@ -55,8 +55,13 @@ type Server struct {
 	authRequestTimeout   time.Duration
 	uploadTimeout        time.Duration
 	downloadIdleTimeout  time.Duration
+	formWaitMax          time.Duration
+	formWaitPoll         time.Duration
+	formWaits            *formWaitLimiter
+	formMedia            FormMediaOptions
 	previewTermsRequired bool
 	webPushPublicKey     string
+	apnsEnabled          bool
 	githubIntegration    *githubintegration.Service
 	// mailer is nil when email is off; see emailEnabled.
 	mailer       mailer.Mailer
@@ -67,23 +72,39 @@ type Server struct {
 }
 
 type Options struct {
-	CORSAllowedOrigins   []string
-	PublicOrigin         string
-	SessionTTL           time.Duration
-	AuthRateLimit        AuthRateLimitOptions
-	TrustedProxyCIDRs    []net.IPNet
-	RequestTimeout       time.Duration
-	AuthRequestTimeout   time.Duration
-	UploadTimeout        time.Duration
-	DownloadIdleTimeout  time.Duration
+	CORSAllowedOrigins  []string
+	PublicOrigin        string
+	SessionTTL          time.Duration
+	AuthRateLimit       AuthRateLimitOptions
+	TrustedProxyCIDRs   []net.IPNet
+	RequestTimeout      time.Duration
+	AuthRequestTimeout  time.Duration
+	UploadTimeout       time.Duration
+	DownloadIdleTimeout time.Duration
+	// FormWait bounds waiting for a form to be answered: the longest one
+	// request waits, how often it reads the form again, and how many requests
+	// may wait at once on one form and in total. Zero values use the defaults.
+	FormWait FormWaitOptions
+	// FormMedia limits the files a form carries: the largest file, and how
+	// long an upload URL works and how many files it takes. Zero values use
+	// the defaults.
+	FormMedia            FormMediaOptions
 	PreviewTermsRequired bool
 	DevReload            bool
 	ObjectStorage        *objectstorage.Service
 	WebPushPublicKey     string
+	APNsEnabled          bool
 	GitHubIntegration    *githubintegration.Service
 	// Mailer turns email on. It is ignored without PublicOrigin, because every
 	// link in a message is built from it, never from a request's Host.
 	Mailer mailer.Mailer
+}
+
+type FormWaitOptions struct {
+	Max     time.Duration
+	Poll    time.Duration
+	PerForm int
+	Total   int
 }
 
 // New constructs a Server. corsAllowedOrigins is a list of exact browser
@@ -120,6 +141,14 @@ func NewWithOptions(s *store.Store, hub *realtime.Hub, opts Options) *Server {
 	if downloadIdleTimeout <= 0 {
 		downloadIdleTimeout = 30 * time.Second
 	}
+	formWaitMax := opts.FormWait.Max
+	if formWaitMax <= 0 {
+		formWaitMax = defaultFormWaitMax
+	}
+	formWaitPoll := opts.FormWait.Poll
+	if formWaitPoll <= 0 {
+		formWaitPoll = defaultFormWaitPoll
+	}
 	return &Server{
 		store:                s,
 		hub:                  hub,
@@ -140,8 +169,13 @@ func NewWithOptions(s *store.Store, hub *realtime.Hub, opts Options) *Server {
 		authRequestTimeout:   authRequestTimeout,
 		uploadTimeout:        uploadTimeout,
 		downloadIdleTimeout:  downloadIdleTimeout,
+		formWaitMax:          formWaitMax,
+		formWaitPoll:         formWaitPoll,
+		formWaits:            newFormWaitLimiter(opts.FormWait.PerForm, opts.FormWait.Total),
+		formMedia:            opts.FormMedia.withDefaults(),
 		previewTermsRequired: opts.PreviewTermsRequired,
 		webPushPublicKey:     opts.WebPushPublicKey,
+		apnsEnabled:          opts.APNsEnabled,
 		githubIntegration:    opts.GitHubIntegration,
 		mailer:               emailMailer(opts),
 		emailLimiter:         newEmailLimiter(),
@@ -203,6 +237,17 @@ func (s *Server) Router() http.Handler {
 		r.Post("/session/passkey/options", s.authIPRateLimited(s.createPasskeySessionOptions))
 		r.Post("/session/passkey", s.authIPRateLimited(s.createPasskeySession))
 
+		// A wait URL carries its own secret instead of an account's credentials,
+		// and the request-deadline middleware gives it longer than other requests.
+		r.Get("/form-waits/{waitKey}", s.getFormWait)
+		// An upload URL carries its own secret too, and all it buys is putting
+		// a file in its creator's pending uploads. It is registered beside the
+		// wait URL because an agent's shell holds no account token either.
+		r.Post("/form-uploads/{uploadKey}", s.uploadFormMediaWithKey)
+		// A download URL carries its own secret as well, and all it buys is
+		// reading the one file it was made for, for a few minutes.
+		r.Get("/form-files/{fileKey}", s.getFormFileWithKey)
+
 		// The request-deadline middleware exempts this long-lived connection.
 		if s.hub != nil {
 			r.Method(http.MethodGet, "/ws", s.authMiddleware(s.hub.Handler(s.apiWebSocketOrigins, s.authorizeTopic)))
@@ -212,6 +257,7 @@ func (s *Server) Router() http.Handler {
 			r.Use(s.authMiddleware)
 
 			r.Get("/me", s.getMe)
+			r.Get("/me/inbox", s.listInbox)
 			r.Post("/me/profile-image", s.createMyProfileImage)
 			r.Delete("/me/profile-image", s.deleteMyProfileImage)
 			r.Patch("/me/settings", s.updateMySettings)
@@ -226,6 +272,8 @@ func (s *Server) Router() http.Handler {
 			r.Post("/me/passkeys/options", firstPartyOnly(s.createMyPasskeyOptions))
 			r.Post("/me/passkeys", firstPartyOnly(s.createMyPasskey))
 			r.Delete("/me/passkeys/{id}", firstPartyOnly(s.revokeMyPasskey))
+			r.Put("/me/devices", s.registerMyDevice)
+			r.Delete("/me/devices", s.unregisterMyDevice)
 			r.Get("/me/tokens", s.listMyTokens)
 			r.Post("/me/tokens", s.createMyToken)
 			r.Delete("/me/tokens/{id}", s.revokeMyToken)
@@ -272,6 +320,7 @@ func (s *Server) Router() http.Handler {
 					r.Get("/changelog", s.listProjectChangelog)
 					r.Get("/stats", s.getProjectStats)
 					r.Get("/insights", s.getProjectInsights)
+					r.Get("/timeline", s.getProjectTimeline)
 					r.Get("/progress", s.getProjectProgress)
 					r.Get("/github/connections", s.listGitHubConnections)
 					r.Post("/github/connections", s.connectGitHubRepository)
@@ -309,6 +358,20 @@ func (s *Server) Router() http.Handler {
 					r.Get("/whiteboard/{pageRef}", s.getWhiteboardPage)
 					r.Patch("/whiteboard/{pageRef}", s.updateWhiteboardPage)
 					r.Delete("/whiteboard/{pageRef}", s.deleteWhiteboardPage)
+					r.Post("/forms", s.createForm)
+					r.Post("/forms/upload-urls", s.createFormUploadURL)
+					r.Post("/forms/uploads", s.uploadFormMediaWithToken)
+					r.Get("/forms", s.listForms)
+					r.Get("/forms/{formRef}", s.getForm)
+					r.Get("/forms/{formRef}/attachments/{objectRef}/content", s.getFormAttachmentContent)
+					r.Post("/forms/{formRef}/attachments/{objectRef}/url", s.createFormFileURL)
+					r.Post("/forms/{formRef}/answers/{questionID}/files", s.attachFormAnswerFile)
+					r.Delete("/forms/{formRef}/answers/{questionID}/files/{objectRef}", s.removeFormAnswerFile)
+					r.Put("/forms/{formRef}/answers", s.saveFormAnswers)
+					r.Post("/forms/{formRef}/submit", s.submitForm)
+					r.Post("/forms/{formRef}/reopen", s.reopenForm)
+					r.Post("/forms/{formRef}/acknowledge", s.acknowledgeForm)
+					r.Post("/forms/{formRef}/cancel", s.cancelForm)
 					r.Post("/tags", s.createIssueTag)
 					r.Get("/tags", s.listIssueTags)
 					r.Get("/tags/{tagRef}", s.getIssueTag)

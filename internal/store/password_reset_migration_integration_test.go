@@ -9,7 +9,7 @@ import (
 	"github.com/bradleymackey/track-slash/internal/testutil"
 )
 
-// Migration 0063 adds password reset links, which keep only a 32-byte token
+// Migration 0068 adds password reset links, which keep only a 32-byte token
 // hash and go with their user. Rolling it back drops them.
 func TestPasswordResetMigrationRollback(t *testing.T) {
 	db := testutil.NewEmptyDatabase(t)
@@ -17,8 +17,8 @@ func TestPasswordResetMigrationRollback(t *testing.T) {
 	if err := goose.SetDialect("postgres"); err != nil {
 		t.Fatalf("goose.SetDialect: %v", err)
 	}
-	if err := goose.UpTo(db.SQL, ".", 63); err != nil {
-		t.Fatalf("goose.UpTo(63): %v", err)
+	if err := goose.UpTo(db.SQL, ".", 68); err != nil {
+		t.Fatalf("goose.UpTo(68): %v", err)
 	}
 	var userID string
 	if err := db.SQL.QueryRow(`INSERT INTO users (username, email, name, email_verified_at) VALUES ('resetter', 'resetter@example.com', 'Resetter', now()) RETURNING id`).Scan(&userID); err != nil {
@@ -50,7 +50,7 @@ func TestPasswordResetMigrationRollback(t *testing.T) {
 	if err := db.SQL.QueryRow(`SELECT count(*) FROM pg_tables WHERE tablename = 'password_resets'`).Scan(&tables); err != nil || tables != 0 {
 		t.Fatalf("password_resets after rollback = %d, %v", tables, err)
 	}
-	if err := goose.UpTo(db.SQL, ".", 63); err != nil {
-		t.Fatalf("goose.UpTo(63) again: %v", err)
+	if err := goose.UpTo(db.SQL, ".", 68); err != nil {
+		t.Fatalf("goose.UpTo(68) again: %v", err)
 	}
 }

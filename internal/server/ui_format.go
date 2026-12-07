@@ -61,6 +61,8 @@ var uiProjectViewLabels = map[string]string{
 	"sprints":    "Sprint history",
 	"changelog":  "Changelog",
 	"insights":   "Insights",
+	"timeline":   "Timeline",
+	"forms":      "Forms",
 }
 
 func uiProjectBreadcrumb(project model.Project, view string, showOwner ...bool) uiBreadcrumbData {
@@ -598,6 +600,8 @@ func uiChangelogIcon(entry model.ProjectChangelogEntry) string {
 		return "book-open"
 	case "whiteboard_page":
 		return "presentation"
+	case "form":
+		return "clipboard-list"
 	case "sprint":
 		return "calendar-range"
 	case "project_member":
@@ -613,6 +617,9 @@ func uiChangelogIcon(entry model.ProjectChangelogEntry) string {
 // link entry names the link itself (link-N), which has no page, so its badge
 // stays plain; its summary already names both issues.
 func uiChangelogTargetHref(project model.Project, entry model.ProjectChangelogEntry) string {
+	if entry.Entity == "form" && strings.TrimSpace(entry.TargetRef) != "" {
+		return "/" + project.OwnerUsername + "/projects/" + project.Key + "/forms/" + entry.TargetRef
+	}
 	if entry.IssueID == nil || strings.TrimSpace(entry.TargetRef) == "" || entry.Entity == "issue_link" {
 		return ""
 	}
