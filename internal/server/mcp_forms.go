@@ -38,6 +38,24 @@ const mcpCreateFormFileURLDescription = "Get a short-lived URL for one file of a
 	"Fetch it from a shell with `curl -sS -o FILE \"$download_url\"` and open the saved file. " +
 	"The URL needs no credentials and lasts 10 minutes. Keep it to yourself: whoever holds it can read that one file until it expires, and it is shown only once."
 
+// mcpAnswerFormDescription says who may answer and what the answer is marked
+// as, because a form usually asks a person for a decision that is theirs.
+const mcpAnswerFormDescription = "Answer a form addressed to you: the account this connection acts for is the form's assignee. " +
+	"Answer only when the form is meant for an agent, or when its assignee asked you to answer for them: a form usually asks a person for a decision that is theirs. " +
+	"Find the forms waiting on you with track_list_inbox, and read the questions with track_get_form and include_definition, which gives each question's id and its options' ids. " +
+	"answers maps a question id to its answer: selected with option ids for a choice question (other stands for the Other option, with its text in other), checked for a confirm question, text for a text question, and an optional note on any of them. " +
+	"A question you leave out keeps its answer, which starts as the suggested one. comment sets the form's closing note. " +
+	"Set submit to submit the form once every required question has an answer. The answers are saved even when the submit is refused, and the error names the questions still missing. " +
+	"A form submitted here records submitted_via mcp, so whoever reads it can tell an agent answered. " +
+	"A file question can't be answered here: files are attached in the browser."
+
+type mcpAnswerFormInput struct {
+	mcpFormInput
+	Answers model.FormAnswers `json:"answers,omitempty" jsonschema:"answers by question id; a question left out keeps its current answer"`
+	Comment *string           `json:"comment,omitempty" jsonschema:"the form's closing note, replacing the one already there"`
+	Submit  bool              `json:"submit,omitempty" jsonschema:"submit the form after saving; every required question must have an answer"`
+}
+
 type mcpFormFileURLInput struct {
 	mcpFormInput
 	Object string `json:"object" jsonschema:"object ref of the file, for example object-12, as listed in responses[].files or attachments of track_get_form"`
@@ -169,6 +187,25 @@ func (s *Server) mcpWritableForm(ctx context.Context, auth authContext, input mc
 	}
 	if !permissions.CanWrite {
 		return model.Form{}, errMCPForbidden
+	}
+	return form, nil
+}
+
+// errMCPFormNotAssignee refuses a member who is not the one the form asks.
+var errMCPFormNotAssignee = mcpAppError{Code: "forbidden", Message: "only the form's assignee can answer it"}
+
+// mcpAnswerableForm resolves a form for the one account that may answer it:
+// its assignee. Any token of theirs will do, a connector's included, because
+// what an agent answers through MCP is recorded as answered through MCP. REST
+// still refuses a connector (answerableFormFromRoute), so a form marked web
+// or api was answered with the person's own session or API token.
+func (s *Server) mcpAnswerableForm(ctx context.Context, auth authContext, input mcpFormInput) (model.Form, error) {
+	form, _, err := s.mcpForm(ctx, auth, input)
+	if err != nil {
+		return model.Form{}, err
+	}
+	if form.AssigneeID != auth.User.ID {
+		return model.Form{}, errMCPFormNotAssignee
 	}
 	return form, nil
 }
@@ -384,6 +421,59 @@ func (s *Server) mcpCancelForm(ctx context.Context, req *mcp.CallToolRequest, in
 		return nil, err
 	}
 	return s.mcpFormOutput(cancelled, false), nil
+}
+
+func (s *Server) mcpAnswerForm(ctx context.Context, req *mcp.CallToolRequest, input mcpAnswerFormInput) (mcpToolOutput, error) {
+	ctx, auth, err := s.mcpAuth(ctx, req)
+	if err != nil {
+		return nil, err
+	}
+	form, err := s.mcpAnswerableForm(ctx, auth, input.mcpFormInput)
+	if err != nil {
+		return nil, err
+	}
+	save := len(input.Answers) > 0 || input.Comment != nil
+	if !save && !input.Submit {
+		return nil, validationError("give answers or a comment to save, or set submit")
+	}
+	if save {
+		form, err = s.store.SaveFormAnswers(ctx, store.SaveFormAnswersParams{
+			FormID:     form.ID,
+			AssigneeID: auth.User.ID,
+			Answers:    input.Answers,
+			Comment:    input.Comment,
+		})
+		if err != nil {
+			return nil, mcpFormError(err)
+		}
+	}
+	if input.Submit {
+		form, err = s.store.SubmitForm(ctx, store.SubmitFormParams{
+			FormID:     form.ID,
+			AssigneeID: auth.User.ID,
+			Via:        model.FormSubmitMCP,
+		})
+		if err != nil {
+			return nil, mcpFormError(err)
+		}
+	}
+	return s.mcpFormOutput(form, false), nil
+}
+
+func (s *Server) mcpReopenForm(ctx context.Context, req *mcp.CallToolRequest, input mcpFormInput) (mcpToolOutput, error) {
+	ctx, auth, err := s.mcpAuth(ctx, req)
+	if err != nil {
+		return nil, err
+	}
+	form, err := s.mcpAnswerableForm(ctx, auth, input)
+	if err != nil {
+		return nil, err
+	}
+	reopened, err := s.store.ReopenForm(ctx, form.ID, auth.User.ID)
+	if err != nil {
+		return nil, err
+	}
+	return s.mcpFormOutput(reopened, false), nil
 }
 
 func (s *Server) mcpListInbox(ctx context.Context, req *mcp.CallToolRequest, input mcpListInboxInput) (mcpToolOutput, error) {

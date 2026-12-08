@@ -98,19 +98,23 @@ administration (`/users`, `track_*_user`). A connector that could set the
 password or add a passkey would own a way in that outlives its revocation. A
 display name is not a credential, so a connector may still change that.
 
-**A connector cannot answer a form.** A form is how an agent asks a person for a
-decision, so the answer has to come from the person. `answerableFormFromRoute`
-refuses a token whose kind is `oauth` on the routes that save a form's answers,
-attach or remove an answer's file, submit it and reopen it, even when the
-connector acts for the form's assignee, and MCP has no tool for any of them.
-Attaching a file is answering. A connector can still create a form, read its
-answers and mark it picked up. It can also make a download URL
+**A connector answers a form only through MCP.** A form is how an agent asks
+for a decision, usually from a person, so an answer has to say where it came
+from. `answerableFormFromRoute` refuses a token whose kind is `oauth` on the
+REST routes that save a form's answers, attach or remove an answer's file,
+submit it and reopen it, even when the connector acts for the form's assignee.
+A connector that acts for the assignee answers through the MCP tools
+`track_answer_form` and `track_reopen_form` instead, and a form submitted there
+records `submitted_via: "mcp"`. A form marked `web` or `api` was therefore
+answered with the person's own session or API token. Attaching a file is
+answering, and MCP has no tool for it. A connector can also create a form, read
+its answers and mark it picked up. It can also make a download URL
 (`track_create_form_file_url`) for a file of a form, the person's answer files
 included, because reading is allowed. Creating one gives it the form's wait
 URL, which tells it when the person has answered and shows only the form's
 status. It can also create an upload URL (`track_create_form_upload_url`) for
 the files a form carries. The URL takes files into the connector's own pending
-uploads and nothing else. See "A person answers a form" in
+uploads and nothing else. See "A form says how it was answered" in
 [SECURITY_MODEL.md](SECURITY_MODEL.md).
 
 **A connector's token is not a browser session.** `uiAuthMiddleware` rejects the

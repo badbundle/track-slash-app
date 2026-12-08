@@ -42,8 +42,7 @@ func TestMCPFormParity(t *testing.T) {
 	}
 	want := map[string]bool{
 		"track_create_form": false,
-		// A connector can get an upload URL for a form it is about to ask,
-		// but still cannot answer one.
+		// A connector can get an upload URL for a form it is about to ask.
 		"track_create_form_upload_url": false,
 		// Reading a file is allowed to anyone who can read the form, so the
 		// tool is read-only; there is still no tool that attaches one.
@@ -51,8 +50,11 @@ func TestMCPFormParity(t *testing.T) {
 		"track_get_form":             true,
 		"track_list_forms":           true,
 		"track_list_inbox":           true,
-		"track_acknowledge_form":     false,
-		"track_cancel_form":          false,
+		// The assignee's agent can answer a form and reopen it.
+		"track_answer_form":      false,
+		"track_reopen_form":      false,
+		"track_acknowledge_form": false,
+		"track_cancel_form":      false,
 	}
 	found := 0
 	for _, tool := range tools.Tools {
@@ -63,10 +65,10 @@ func TestMCPFormParity(t *testing.T) {
 			}
 			continue
 		}
-		// A form is answered by a person in the browser: no tool saves answers,
-		// submits or reopens one.
+		// Every form tool is listed above with what it may do. Answer files
+		// stay with the browser and REST: no tool attaches or removes one.
 		if strings.Contains(tool.Name, "form") {
-			t.Fatalf("unexpected form tool %s: MCP must not be able to answer a form", tool.Name)
+			t.Fatalf("unexpected form tool %s: add it to the list above with its read-only hint", tool.Name)
 		}
 	}
 	if found != len(want) {
@@ -260,6 +262,9 @@ func TestMCPFormValidationAndPermissions(t *testing.T) {
 		{"track_create_form", create(nil)},
 		{"track_acknowledge_form", mcpFormArgs(e, map[string]any{"form": form.Ref})},
 		{"track_cancel_form", mcpFormArgs(e, map[string]any{"form": form.Ref})},
+		// The form is addressed to someone else, so it is not theirs to answer.
+		{"track_answer_form", mcpFormArgs(e, map[string]any{"form": form.Ref, "submit": true})},
+		{"track_reopen_form", mcpFormArgs(e, map[string]any{"form": form.Ref})},
 	} {
 		requireMCPErrorCode(t, mcpCallExpectError(t, e, readonlySession, tc.tool, tc.args), "forbidden")
 	}
@@ -277,6 +282,8 @@ func TestMCPFormValidationAndPermissions(t *testing.T) {
 			{"track_get_form", mcpFormArgs(e, map[string]any{"form": ref})},
 			{"track_acknowledge_form", mcpFormArgs(e, map[string]any{"form": ref})},
 			{"track_cancel_form", mcpFormArgs(e, map[string]any{"form": ref})},
+			{"track_answer_form", mcpFormArgs(e, map[string]any{"form": ref, "submit": true})},
+			{"track_reopen_form", mcpFormArgs(e, map[string]any{"form": ref})},
 		}
 	}
 	formURI := "track://form/" + e.ownerUsername + "/" + e.projKey + "/" + form.Ref
@@ -310,5 +317,203 @@ func TestMCPFormValidationAndPermissions(t *testing.T) {
 	// The form is untouched by everything refused above.
 	if got := decodeMCPField[formJSON](t, mcpCall(t, e, session, "track_get_form", mcpFormArgs(e, map[string]any{"form": form.Ref})), "form"); got.Status != model.FormStatusOpen {
 		t.Fatalf("form after refusals = %+v", got)
+	}
+}
+
+// The assignee's agent answers a form through MCP: it saves answers, submits,
+// reopens and submits again, and the form records that MCP submitted it.
+func TestMCPAnswerForm(t *testing.T) {
+	t.Parallel()
+	e := newMCPHTTPEnv(t, nil)
+	session := mcpConnect(t, e, e.authToken)
+	form := decodeMCPField[formJSON](t, mcpCall(t, e, session, "track_create_form", mcpFormArgs(e, map[string]any{"title": "Release decisions", "sections": mcpFormSections()})), "form")
+	answer := func(extra map[string]any) map[string]any {
+		out := mcpFormArgs(e, map[string]any{"form": form.Ref})
+		for k, v := range extra {
+			out[k] = v
+		}
+		return out
+	}
+
+	// The form shows up as waiting on the caller.
+	if inbox := decodeMCPField[[]formJSON](t, mcpCall(t, e, session, "track_list_inbox", map[string]any{}), "items"); len(inbox) != 1 || inbox[0].Ref != form.Ref {
+		t.Fatalf("inbox = %+v, want the new form", inbox)
+	}
+
+	// Saving answers leaves the form open. A question left out keeps its
+	// suggested answer.
+	saved := decodeMCPField[formJSON](t, mcpCall(t, e, session, "track_answer_form", answer(map[string]any{
+		"answers": map[string]any{"notes": map[string]any{"text": " Bug fixes. ", "note": "Short this time."}},
+		"comment": "Ship on Monday.",
+	})), "form")
+	if saved.Status != model.FormStatusOpen || saved.SubmittedVia != nil || saved.Comment != "Ship on Monday." || saved.RequiredAnswered != 1 {
+		t.Fatalf("saved = %+v, want an open form with its comment", saved)
+	}
+	if channel, notes := saved.Responses[0], saved.Responses[2]; channel.Selected[0].ID != "testflight" || channel.ChangedFromDefault || notes.Text != "Bug fixes." || notes.Note != "Short this time." {
+		t.Fatalf("saved responses = %+v", saved.Responses)
+	}
+
+	// Submitting needs every required question answered. What was saved stays.
+	out := mcpCallExpectError(t, e, session, "track_answer_form", answer(map[string]any{
+		"answers": map[string]any{"channel": map[string]any{"selected": []string{"other"}, "other": "Direct download"}},
+		"submit":  true,
+	}))
+	requireMCPErrorCode(t, out, "validation_error")
+	if !strings.Contains(string(out["error"]), "rotated") {
+		t.Fatalf("incomplete submit = %s, want the missing question named", out["error"])
+	}
+	open := decodeMCPField[formJSON](t, mcpCall(t, e, session, "track_get_form", answer(nil)), "form")
+	if open.Status != model.FormStatusOpen || open.Responses[0].Other != "Direct download" || open.Comment != "Ship on Monday." {
+		t.Fatalf("form after a refused submit = %+v, want it open with the answers saved", open)
+	}
+
+	// The last answer and the submit go in one call.
+	submitted := decodeMCPField[formJSON](t, mcpCall(t, e, session, "track_answer_form", answer(map[string]any{
+		"answers": map[string]any{"rotated": map[string]any{"checked": true}},
+		"submit":  true,
+	})), "form")
+	if submitted.Status != model.FormStatusSubmitted || submitted.SubmittedVia == nil || *submitted.SubmittedVia != "mcp" || submitted.RequiredAnswered != 2 {
+		t.Fatalf("submitted = %+v, want submitted through mcp", submitted)
+	}
+	// REST reads the same record of how it was submitted.
+	code, body := e.do(t, http.MethodGet, e.formPath(form.Ref), nil)
+	if got := decode[formJSON](t, body); code != http.StatusOK || got.SubmittedVia == nil || *got.SubmittedVia != "mcp" || !got.Answers["rotated"].Checked {
+		t.Fatalf("REST get code = %d form = %+v", code, got)
+	}
+	if inbox := decodeMCPField[[]formJSON](t, mcpCall(t, e, session, "track_list_inbox", map[string]any{}), "items"); len(inbox) != 0 {
+		t.Fatalf("inbox after submit = %+v, want it empty", inbox)
+	}
+
+	// A submitted form's answers can't change until it is reopened.
+	requireMCPErrorCode(t, mcpCallExpectError(t, e, session, "track_answer_form", answer(map[string]any{"comment": "Too late."})), "conflict")
+	requireMCPErrorCode(t, mcpCallExpectError(t, e, session, "track_answer_form", answer(map[string]any{"submit": true})), "conflict")
+
+	reopened := decodeMCPField[formJSON](t, mcpCall(t, e, session, "track_reopen_form", answer(nil)), "form")
+	if reopened.Status != model.FormStatusOpen || reopened.SubmittedVia != nil || reopened.Responses[1].Checked == nil || !*reopened.Responses[1].Checked {
+		t.Fatalf("reopened = %+v, want it open with its answers kept", reopened)
+	}
+	requireMCPErrorCode(t, mcpCallExpectError(t, e, session, "track_reopen_form", answer(nil)), "conflict")
+
+	// Submit alone accepts the answers as they stand.
+	again := decodeMCPField[formJSON](t, mcpCall(t, e, session, "track_answer_form", answer(map[string]any{"submit": true})), "form")
+	if again.Status != model.FormStatusSubmitted || again.SubmittedVia == nil || *again.SubmittedVia != "mcp" || again.Comment != "Ship on Monday." {
+		t.Fatalf("submitted again = %+v", again)
+	}
+
+	// Once the form is picked up it can be neither answered nor reopened.
+	mcpCall(t, e, session, "track_acknowledge_form", answer(nil))
+	requireMCPErrorCode(t, mcpCallExpectError(t, e, session, "track_answer_form", answer(map[string]any{"submit": true})), "conflict")
+	requireMCPErrorCode(t, mcpCallExpectError(t, e, session, "track_reopen_form", answer(nil)), "conflict")
+}
+
+func TestMCPAnswerFormValidationAndAssignee(t *testing.T) {
+	t.Parallel()
+	e := newMCPHTTPEnv(t, nil)
+	session := mcpConnect(t, e, e.authToken)
+	form := decodeMCPField[formJSON](t, mcpCall(t, e, session, "track_create_form", mcpFormArgs(e, map[string]any{"title": "Mine", "sections": mcpFormSections()})), "form")
+
+	for _, tc := range []struct {
+		name string
+		tool string
+		args map[string]any
+		code string
+	}{
+		{"answer nothing", "track_answer_form", mcpFormArgs(e, map[string]any{"form": form.Ref}), "validation_error"},
+		{"answer empty answers", "track_answer_form", mcpFormArgs(e, map[string]any{"form": form.Ref, "answers": map[string]any{}}), "validation_error"},
+		{"answer unknown question", "track_answer_form", mcpFormArgs(e, map[string]any{"form": form.Ref, "answers": map[string]any{"nope": map[string]any{"text": "x"}}}), "validation_error"},
+		{"answer unknown option", "track_answer_form", mcpFormArgs(e, map[string]any{"form": form.Ref, "answers": map[string]any{"channel": map[string]any{"selected": []string{"carrier-pigeon"}}}}), "validation_error"},
+		{"answer wrong kind", "track_answer_form", mcpFormArgs(e, map[string]any{"form": form.Ref, "answers": map[string]any{"rotated": map[string]any{"text": "yes"}}}), "validation_error"},
+		{"answer long comment", "track_answer_form", mcpFormArgs(e, map[string]any{"form": form.Ref, "comment": strings.Repeat("x", model.FormMaxCommentLength+1)}), "validation_error"},
+		{"answer malformed ref", "track_answer_form", mcpFormArgs(e, map[string]any{"form": "nope", "submit": true}), "validation_error"},
+		{"answer unknown ref", "track_answer_form", mcpFormArgs(e, map[string]any{"form": "form-999", "submit": true}), "not_found"},
+		{"answer unknown project", "track_answer_form", map[string]any{"owner": e.ownerUsername, "key": "NOPE", "form": form.Ref, "submit": true}, "not_found"},
+		{"reopen open form", "track_reopen_form", mcpFormArgs(e, map[string]any{"form": form.Ref}), "conflict"},
+		{"reopen malformed ref", "track_reopen_form", mcpFormArgs(e, map[string]any{"form": "nope"}), "validation_error"},
+		{"reopen unknown ref", "track_reopen_form", mcpFormArgs(e, map[string]any{"form": "form-999"}), "not_found"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			requireMCPErrorCode(t, mcpCallExpectError(t, e, session, tc.tool, tc.args), tc.code)
+		})
+	}
+
+	// A member with write access still can't answer a form addressed to
+	// someone else, and is told why.
+	_, memberToken := e.mustProjectMemberToken(t, "mcp-forms-member")
+	memberSession := mcpConnect(t, e, memberToken)
+	for _, tc := range []struct {
+		tool string
+		args map[string]any
+	}{
+		{"track_answer_form", mcpFormArgs(e, map[string]any{"form": form.Ref, "answers": map[string]any{"rotated": map[string]any{"checked": true}}, "submit": true})},
+		{"track_reopen_form", mcpFormArgs(e, map[string]any{"form": form.Ref})},
+	} {
+		out := mcpCallExpectError(t, e, memberSession, tc.tool, tc.args)
+		requireMCPErrorCode(t, out, "forbidden")
+		if !strings.Contains(string(out["error"]), "only the form's assignee can answer it") {
+			t.Fatalf("%s by another member = %s, want the reason", tc.tool, out["error"])
+		}
+	}
+	if got := decodeMCPField[formJSON](t, mcpCall(t, e, session, "track_get_form", mcpFormArgs(e, map[string]any{"form": form.Ref, "include_definition": true})), "form"); got.Status != model.FormStatusOpen || got.Answers["rotated"].Checked {
+		t.Fatalf("form after another member's attempts = %+v, want it untouched", got)
+	}
+
+	// A read-only member answers a form addressed to them: answering your own
+	// form is not a project write.
+	readonly, readonlyToken := e.mustUserToken(t, "mcp-forms-readonly-assignee")
+	if _, err := e.store.SetProjectMemberRole(e.ctx, e.projectID, readonly.ID, model.ProjectMemberRoleReadonly); err != nil {
+		t.Fatalf("SetProjectMemberRole readonly: %v", err)
+	}
+	theirs := decodeMCPField[formJSON](t, mcpCall(t, e, session, "track_create_form", mcpFormArgs(e, map[string]any{"title": "Theirs", "assignee_id": readonly.ID.String(), "sections": mcpFormSections()})), "form")
+	readonlySession := mcpConnect(t, e, readonlyToken)
+	done := decodeMCPField[formJSON](t, mcpCall(t, e, readonlySession, "track_answer_form", mcpFormArgs(e, map[string]any{
+		"form":    theirs.Ref,
+		"answers": map[string]any{"rotated": map[string]any{"checked": true}},
+		"submit":  true,
+	})), "form")
+	if done.Status != model.FormStatusSubmitted || done.SubmittedVia == nil || *done.SubmittedVia != "mcp" {
+		t.Fatalf("read-only assignee's submit = %+v", done)
+	}
+	if got := decodeMCPField[formJSON](t, mcpCall(t, e, readonlySession, "track_reopen_form", mcpFormArgs(e, map[string]any{"form": theirs.Ref})), "form"); got.Status != model.FormStatusOpen {
+		t.Fatalf("read-only assignee's reopen = %+v", got)
+	}
+	// The member who asked can't answer it for them.
+	requireMCPErrorCode(t, mcpCallExpectError(t, e, session, "track_answer_form", mcpFormArgs(e, map[string]any{"form": theirs.Ref, "submit": true})), "forbidden")
+}
+
+// A connector answers for its user through MCP, where the form is marked as
+// answered through MCP. REST goes on refusing it, so a form marked web or api
+// was answered with the person's own session or API token.
+func TestMCPConnectorAnswersAFormOnlyThroughMCP(t *testing.T) {
+	t.Parallel()
+	e := newOAuthHTTPEnv(t)
+	tokens := e.exchange(t, e.approve(t, nil))
+	connector, _ := tokens["access_token"].(string)
+	session := mcpConnect(t, e.httpEnv, connector)
+
+	form := decodeMCPField[formJSON](t, mcpCall(t, e.httpEnv, session, "track_create_form", mcpFormArgs(e.httpEnv, map[string]any{"title": "Agent to agent", "sections": mcpFormSections()})), "form")
+	if form.AssigneeID != e.user.ID {
+		t.Fatalf("form assignee = %s, want the connector's user", form.AssigneeID)
+	}
+	code, body := e.doWithToken(t, connector, http.MethodPost, e.formPath(form.Ref)+"/submit", nil)
+	if code != http.StatusForbidden || !strings.Contains(string(body), "connected applications cannot answer forms") {
+		t.Fatalf("connector REST submit code = %d body = %s, want 403", code, body)
+	}
+
+	submitted := decodeMCPField[formJSON](t, mcpCall(t, e.httpEnv, session, "track_answer_form", mcpFormArgs(e.httpEnv, map[string]any{
+		"form":    form.Ref,
+		"answers": map[string]any{"rotated": map[string]any{"checked": true}},
+		"submit":  true,
+	})), "form")
+	if submitted.Status != model.FormStatusSubmitted || submitted.SubmittedVia == nil || *submitted.SubmittedVia != "mcp" {
+		t.Fatalf("connector's submit = %+v, want submitted through mcp", submitted)
+	}
+	reopened := decodeMCPField[formJSON](t, mcpCall(t, e.httpEnv, session, "track_reopen_form", mcpFormArgs(e.httpEnv, map[string]any{"form": form.Ref})), "form")
+	if reopened.Status != model.FormStatusOpen {
+		t.Fatalf("connector's reopen = %+v", reopened)
+	}
+
+	// The person then submits with their own token, and the form says so.
+	if got := e.mustSubmitForm(t, e.sessionToken, form.Ref); got.SubmittedVia == nil || *got.SubmittedVia != "api" {
+		t.Fatalf("person's submit = %+v, want submitted through api", got)
 	}
 }

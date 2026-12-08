@@ -384,7 +384,7 @@ func TestFormLifecycle(t *testing.T) {
 	if _, err := env.store.SubmitForm(env.ctx, store.SubmitFormParams{FormID: form.ID, AssigneeID: owner, Via: model.FormSubmitWeb}); !errors.As(err, &incomplete) || !reflect.DeepEqual(incomplete.QuestionIDs, []string{"rotated"}) {
 		t.Fatalf("incomplete submit err = %v, want FormIncompleteError for rotated", err)
 	}
-	if _, err := env.store.SubmitForm(env.ctx, store.SubmitFormParams{FormID: form.ID, AssigneeID: owner, Via: "mcp"}); !errors.Is(err, store.ErrConflict) {
+	if _, err := env.store.SubmitForm(env.ctx, store.SubmitFormParams{FormID: form.ID, AssigneeID: owner, Via: "email"}); !errors.Is(err, store.ErrConflict) {
 		t.Fatalf("unknown surface err = %v, want ErrConflict", err)
 	}
 	// An open form can't be picked up or reopened.

@@ -51,6 +51,7 @@
       {{if eq .Form.Status "submitted"}}Submitted {{template "local-time" (tokenTime .Form.SubmittedAt)}}
       {{else if eq .Form.Status "acknowledged"}}Picked up {{template "local-time" (tokenTime .Form.AcknowledgedAt)}}
       {{else}}Cancelled {{template "local-time" (tokenTime .Form.CancelledAt)}}{{end}}
+      {{if .Form.SubmittedThroughMCP}}<span data-form-submitted-via="mcp">· Answered by an agent through MCP</span>{{end}}
     </p>
     {{end}}
     <div class="flex flex-wrap items-center gap-2">

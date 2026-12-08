@@ -196,8 +196,10 @@ func (s *Server) writableFormFromRoute(w http.ResponseWriter, r *http.Request) (
 
 // answerableFormFromRoute resolves {formRef} for the one person who may
 // answer it: its assignee, signed in themselves or using their own API token.
-// A connected application is refused even when it acts for the assignee,
-// because a form exists to be answered by a person.
+// A connected application is refused here even when it acts for the assignee.
+// It answers through MCP instead (mcpAnswerableForm), which records the form
+// as submitted through MCP, so a form these routes submit was answered with
+// the person's own credentials.
 func (s *Server) answerableFormFromRoute(w http.ResponseWriter, r *http.Request) (model.Form, bool) {
 	form, _, ok := s.formFromRoute(w, r)
 	if !ok {

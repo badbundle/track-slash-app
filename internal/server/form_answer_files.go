@@ -16,9 +16,10 @@ import (
 // The person answering a form can attach files to an answer, and an agent can
 // fetch them.
 //
-// Attaching or removing a file is answering, so it follows "A person answers a
-// form" in SECURITY_MODEL.md: only the form's assignee, only while the form is
-// open, and never a connected application. There is no MCP tool for it.
+// Attaching or removing a file is answering, so it follows "A form says how
+// it was answered" in SECURITY_MODEL.md: only the form's assignee, only while
+// the form is open, and never a connected application. There is no MCP tool
+// for it, so an agent that answers a form through MCP attaches nothing.
 // Answer files are form files: members read them through the form's content
 // routes and nowhere else.
 //

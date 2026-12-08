@@ -58,7 +58,9 @@ source of a user's rights in a project.
   (404, MCP `not_found`), whether or not it does, and someone who can't read
   the project is refused as on any of its routes. Creating a form, picking one
   up and cancelling one need write access. Only the form's assignee saves its
-  answers, attaches or removes a file of an answer, submits it or reopens it. The assignee must be a member; a
+  answers, attaches or removes a file of an answer, submits it or reopens it,
+  on the page, over REST and through MCP (`track_answer_form`,
+  `track_reopen_form`). The assignee must be a member; a
   read-only member can be asked, because answering their own form is not a
   project write. The Inbox (`/inbox`, `GET /api/v1/me/inbox`, `track_list_inbox`)
   lists only the forms addressed to the caller, and only those in live projects
@@ -144,12 +146,18 @@ source of a user's rights in a project.
 - **Credentials are the account's own.** A connector (OAuth) token cannot read
   or change tokens, email, password, password login, passkeys, saved GitHub
   tokens, or site-admin account administration. See [OAUTH.md](OAUTH.md).
-- **A person answers a form.** A connector (OAuth) token can create a form,
-  read it and mark it picked up, but it cannot save answers, attach or remove an
-  answer's file, submit or reopen one, even for its own user, and MCP has no
-  tool for any of them. Attaching a file is answering. A
-  session or an API token is the person's own, so REST accepts those. The
-  form records how it was submitted (`web` or `api`). See [OAUTH.md](OAUTH.md).
+- **A form says how it was answered.** Only a form's assignee answers it,
+  and the form records the surface it was submitted on (`submitted_via`).
+  `web` and `api` are the person's own session or API token: on REST a
+  connector (OAuth) token cannot save answers, attach or remove an answer's
+  file, submit or reopen a form, even for its own user. `mcp` is an agent
+  answering for the assignee through `track_answer_form` and
+  `track_reopen_form`, which take any token of the assignee's, a connector's
+  included. So an agent can answer a form addressed to the account it acts
+  for, and whoever reads the answers can tell it did: `submitted_via` on REST
+  and MCP, and a line on the form's page. Attaching a file is answering, and
+  it stays with the person: MCP has no tool that attaches or removes an
+  answer's file. See [OAUTH.md](OAUTH.md).
 - **A wait is bounded.** A wait URL and `track_get_form` hold a request for 50
   seconds at most, read the form again every 2 seconds and keep no database
   connection in between. At most 4 requests wait on one form and 256 in all;
@@ -204,6 +212,12 @@ These are known and left as they are. Change one only with that in mind.
 - **A form's answers are plain text every member can read.** The tool
   descriptions tell agents never to ask for a password, key or token in one,
   but nothing stops a person typing one into an answer.
+- **An agent can answer the form it asked.** An agent that acts for a person
+  can create a form addressed to them and answer it itself through MCP.
+  Nothing stops it but the tool's description, which says to answer only a
+  form meant for an agent or one its assignee asked it to answer. The form is
+  marked `mcp`, so the person, and any agent reading the answers, can see the
+  person did not give them.
 - **A form's origin link is its creator's word.** `origin_url` must be an
   `https` link with no credentials in it, but nothing checks where it leads.
   Only members with write access create forms, and only members see them.

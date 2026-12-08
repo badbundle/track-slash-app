@@ -432,6 +432,46 @@ func TestUIFormStatusViews(t *testing.T) {
 	}
 }
 
+// A form an agent answered through MCP says so on its page, to its assignee
+// and to every other member, and goes on saying so once it is picked up. A
+// form the person submitted carries no such mark.
+func TestUIFormPageSaysWhenAnAgentAnswered(t *testing.T) {
+	t.Parallel()
+	e := newHTTPEnv(t)
+	member, token := e.mustProjectMemberToken(t, "ui-form-agent")
+	form := e.mustUIForm(t, member.ID, func(p *store.CreateFormParams) {
+		p.Definition.Sections[0].Questions[3].Default = &model.FormValue{Text: "Because"}
+	})
+	path := e.uiFormPath(form)
+	const mark = `data-form-submitted-via="mcp"`
+	submit := func(via model.FormSubmitSurface) {
+		t.Helper()
+		if _, err := e.store.SubmitForm(e.ctx, store.SubmitFormParams{FormID: form.ID, AssigneeID: member.ID, Via: via}); err != nil {
+			t.Fatalf("SubmitForm via %s: %v", via, err)
+		}
+	}
+
+	submit(model.FormSubmitWeb)
+	_, body := e.uiFormGetDoc(t, path, token)
+	requireContains(t, "person's submit", body, `data-form-status="submitted"`, "Submitted ")
+	requireOmits(t, "person's submit", body, mark, "Answered by an agent")
+
+	if _, err := e.store.ReopenForm(e.ctx, form.ID, member.ID); err != nil {
+		t.Fatalf("ReopenForm: %v", err)
+	}
+	submit(model.FormSubmitMCP)
+	for _, tok := range []string{token, e.authToken} {
+		_, body = e.uiFormGetDoc(t, path, tok)
+		requireContains(t, "agent's submit", body, `data-form-status="submitted"`, mark, "Answered by an agent through MCP")
+	}
+
+	if _, err := e.store.AcknowledgeForm(e.ctx, form.ID); err != nil {
+		t.Fatalf("AcknowledgeForm: %v", err)
+	}
+	_, body = e.uiFormGetDoc(t, path, e.authToken)
+	requireContains(t, "picked up after an agent answered", body, `data-form-status="acknowledged"`, "Picked up", mark)
+}
+
 func TestUIFormOtherMembersAndRoles(t *testing.T) {
 	t.Parallel()
 	e := newHTTPEnv(t)

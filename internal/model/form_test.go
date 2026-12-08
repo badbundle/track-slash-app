@@ -114,8 +114,26 @@ func TestFormStatus(t *testing.T) {
 }
 
 func TestFormSubmitSurfaceValid(t *testing.T) {
-	if !FormSubmitWeb.Valid() || !FormSubmitAPI.Valid() || FormSubmitSurface("mcp").Valid() {
-		t.Fatalf("only web and api are submit surfaces")
+	if !FormSubmitWeb.Valid() || !FormSubmitAPI.Valid() || !FormSubmitMCP.Valid() || FormSubmitSurface("email").Valid() {
+		t.Fatalf("only web, api and mcp are submit surfaces")
+	}
+}
+
+func TestFormSubmittedThroughMCP(t *testing.T) {
+	web, api, mcp := FormSubmitWeb, FormSubmitAPI, FormSubmitMCP
+	for _, tc := range []struct {
+		name string
+		via  *FormSubmitSurface
+		want bool
+	}{
+		{"not submitted", nil, false},
+		{"web", &web, false},
+		{"api", &api, false},
+		{"mcp", &mcp, true},
+	} {
+		if got := (Form{SubmittedVia: tc.via}).SubmittedThroughMCP(); got != tc.want {
+			t.Fatalf("%s: SubmittedThroughMCP = %v, want %v", tc.name, got, tc.want)
+		}
 	}
 }
 
