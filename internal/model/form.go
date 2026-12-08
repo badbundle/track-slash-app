@@ -100,16 +100,20 @@ func (s FormStatus) CanTransitionTo(next FormStatus) bool {
 	return slices.Contains(formTransitions[s], next)
 }
 
-// FormSubmitSurface records how a form was submitted.
+// FormSubmitSurface records how a form was submitted. Web and API are the
+// assignee's own session or API token. MCP is an agent answering for the
+// assignee through the MCP tools: the one surface a connector can answer on,
+// so an answer an agent gave is always told apart from one the person gave.
 type FormSubmitSurface string
 
 const (
 	FormSubmitWeb FormSubmitSurface = "web"
 	FormSubmitAPI FormSubmitSurface = "api"
+	FormSubmitMCP FormSubmitSurface = "mcp"
 )
 
 func (s FormSubmitSurface) Valid() bool {
-	return s == FormSubmitWeb || s == FormSubmitAPI
+	return s == FormSubmitWeb || s == FormSubmitAPI || s == FormSubmitMCP
 }
 
 // FormQuestionType is the kind of answer a question takes.
@@ -808,6 +812,13 @@ type Form struct {
 	// are left out of the JSON because the API describes them its own way
 	// (a name, a kind and a link), and the storage object holds locations.
 	Attachments []FormAttachment `json:"-"`
+}
+
+// SubmittedThroughMCP reports whether the form's answers were submitted by an
+// agent through MCP, as opposed to by the assignee in the browser or with
+// their own API token. It stays true after the form is picked up.
+func (f Form) SubmittedThroughMCP() bool {
+	return f.SubmittedVia != nil && *f.SubmittedVia == FormSubmitMCP
 }
 
 // FormAttachment is a file a form carries: an upload a form's creator named

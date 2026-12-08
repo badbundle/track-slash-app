@@ -65,6 +65,16 @@ type SubmitFormParams struct {
 	Via        model.FormSubmitSurface
 }
 
+// AnswerAndSubmitFormParams answers a form and submits it in one step.
+// Answers and Comment are as in SaveFormAnswersParams.
+type AnswerAndSubmitFormParams struct {
+	FormID     uuid.UUID
+	AssigneeID uuid.UUID
+	Answers    model.FormAnswers
+	Comment    *string
+	Via        model.FormSubmitSurface
+}
+
 // FormsCursor pages through a project's forms, newest first.
 type FormsCursor struct {
 	Number int `json:"n"`
@@ -568,26 +578,8 @@ func (s *Store) SaveFormAnswers(ctx context.Context, p SaveFormAnswersParams) (m
 		if err != nil {
 			return err
 		}
-		if form.Status != model.FormStatusOpen {
-			return formStatusConflict(form, "its answers can't change")
-		}
-		changes, err := form.Definition.CleanAnswers(p.Answers)
-		if err != nil {
+		if _, err := writeFormAnswers(ctx, tx, form, p.Answers, p.Comment); err != nil {
 			return err
-		}
-		comment := form.Comment
-		if p.Comment != nil {
-			if comment, err = model.ValidateFormComment(*p.Comment); err != nil {
-				return err
-			}
-		}
-		rawAnswers, _ := json.Marshal(form.Answers.Merged(changes).WithoutFiles())
-		if _, err := tx.Exec(ctx, `
-			UPDATE forms
-			SET answers = $2, comment = $3, version = version + 1, updated_at = now()
-			WHERE id = $1
-		`, form.ID, rawAnswers, comment); err != nil {
-			return err // defensive: the row is locked and the values were validated
 		}
 		out, err = getForm(ctx, tx, form.ID, false)
 		return err
@@ -598,6 +590,74 @@ func (s *Store) SaveFormAnswers(ctx context.Context, p SaveFormAnswersParams) (m
 	return out, nil
 }
 
+// writeFormAnswers merges changes into the answers of a locked, open form and
+// saves them, with the comment when one is given. It returns the answers as
+// they now stand, each with its files, for a caller that goes on to check
+// they are complete.
+func writeFormAnswers(ctx context.Context, tx pgx.Tx, form model.Form, changes model.FormAnswers, newComment *string) (model.FormAnswers, error) {
+	if form.Status != model.FormStatusOpen {
+		return nil, formStatusConflict(form, "its answers can't change")
+	}
+	cleaned, err := form.Definition.CleanAnswers(changes)
+	if err != nil {
+		return nil, err
+	}
+	comment := form.Comment
+	if newComment != nil {
+		if comment, err = model.ValidateFormComment(*newComment); err != nil {
+			return nil, err
+		}
+	}
+	answers := form.Answers.Merged(cleaned)
+	rawAnswers, _ := json.Marshal(answers.WithoutFiles())
+	if _, err := tx.Exec(ctx, `
+		UPDATE forms
+		SET answers = $2, comment = $3, version = version + 1, updated_at = now()
+		WHERE id = $1
+	`, form.ID, rawAnswers, comment); err != nil {
+		return nil, err // defensive: the row is locked and the values were validated
+	}
+	return answers, nil
+}
+
+// AnswerAndSubmitForm saves the assignee's answers to an open form and
+// submits it in one transaction: the form ends up submitted with the answers,
+// or nothing changes. It is how an agent answers through MCP, so that an open
+// form never holds answers an agent wrote for the person to submit as their
+// own. Answers the call leaves out keep their value. The errors are those of
+// SaveFormAnswers and SubmitForm.
+func (s *Store) AnswerAndSubmitForm(ctx context.Context, p AnswerAndSubmitFormParams) (model.Form, error) {
+	if !p.Via.Valid() {
+		return model.Form{}, fmt.Errorf("unknown submit surface %q: %w", p.Via, ErrConflict)
+	}
+	var out model.Form
+	err := pgx.BeginFunc(ctx, s.db, func(tx pgx.Tx) error {
+		form, err := lockFormForAssignee(ctx, tx, p.FormID, p.AssigneeID)
+		if err != nil {
+			return err
+		}
+		answers, err := writeFormAnswers(ctx, tx, form, p.Answers, p.Comment)
+		if err != nil {
+			return err
+		}
+		if err := form.Definition.CheckComplete(answers); err != nil {
+			return err
+		}
+		// writeFormAnswers refused anything but an open form, and an open
+		// form can always be submitted.
+		out, err = moveLockedForm(ctx, tx, form, model.FormStatusSubmitted, formSubmittedSet, string(p.Via))
+		return err
+	})
+	if err != nil {
+		return model.Form{}, err
+	}
+	return out, nil
+}
+
+// formSubmittedSet is what submitting a form records, with the submit surface
+// as its parameter.
+const formSubmittedSet = `submitted_at = now(), submitted_via = $3`
+
 // SubmitForm marks an open form answered. Its assignee submits it, and only
 // once every required question has an answer: otherwise the error is a
 // *model.FormIncompleteError naming the questions that still need one.
@@ -607,7 +667,7 @@ func (s *Store) SubmitForm(ctx context.Context, p SubmitFormParams) (model.Form,
 	}
 	return s.transitionForm(ctx, p.FormID, &p.AssigneeID, model.FormStatusSubmitted, func(form model.Form) error {
 		return form.Definition.CheckComplete(form.Answers)
-	}, `submitted_at = now(), submitted_via = $3`, string(p.Via))
+	}, formSubmittedSet, string(p.Via))
 }
 
 // ReopenForm returns a submitted form to its assignee so they can change
@@ -656,21 +716,32 @@ func (s *Store) transitionForm(ctx context.Context, formID uuid.UUID, assigneeID
 				return err
 			}
 		}
-		if _, err := tx.Exec(ctx, `
-			UPDATE forms
-			SET status = $2, `+set+`, version = version + 1, updated_at = now()
-			WHERE id = $1
-		`, append([]any{form.ID, string(to)}, args...)...); err != nil {
-			return err // defensive: the row is locked and the move was checked
-		}
-		out, err = getForm(ctx, tx, form.ID, false)
-		if err != nil {
-			return err // defensive: the row is locked
-		}
-		return appendFormChangelog(ctx, tx, out, "update", formTransitionSummary(to))
+		out, err = moveLockedForm(ctx, tx, form, to, set, args...)
+		return err
 	})
 	if err != nil {
 		return model.Form{}, err
+	}
+	return out, nil
+}
+
+// moveLockedForm writes a locked form's move to another status, which the
+// caller has checked is allowed, and records it in the changelog. set and
+// args are as in transitionForm.
+func moveLockedForm(ctx context.Context, tx pgx.Tx, form model.Form, to model.FormStatus, set string, args ...any) (model.Form, error) {
+	if _, err := tx.Exec(ctx, `
+		UPDATE forms
+		SET status = $2, `+set+`, version = version + 1, updated_at = now()
+		WHERE id = $1
+	`, append([]any{form.ID, string(to)}, args...)...); err != nil {
+		return model.Form{}, err // defensive: the row is locked and the move was checked
+	}
+	out, err := getForm(ctx, tx, form.ID, false)
+	if err != nil {
+		return model.Form{}, err // defensive: the row is locked
+	}
+	if err := appendFormChangelog(ctx, tx, out, "update", formTransitionSummary(to)); err != nil {
+		return model.Form{}, err // defensive: only a DB outage fails the changelog insert
 	}
 	return out, nil
 }

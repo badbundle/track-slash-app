@@ -837,6 +837,11 @@ func uiFormAnswerText(view model.FormAnswerView) string {
 func uiFormCopyText(form model.Form, formURL string) string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "%s · %s\n%s\n", form.Ref, form.Title, formURL)
+	if form.SubmittedThroughMCP() {
+		// The text is pasted into other threads, so it carries the same mark
+		// as the page.
+		b.WriteString("Answered by an agent through MCP\n")
+	}
 	b.WriteString("\n")
 	filenames := map[string]string{}
 	for _, attachment := range form.Attachments {

@@ -61,11 +61,23 @@ func uiFormCopyTestForm() model.Form {
 func TestUIFormCopyText(t *testing.T) {
 	t.Parallel()
 	form := uiFormCopyTestForm()
+	mcp := model.FormSubmitMCP
 	for _, tc := range []struct {
 		name    string
 		comment string
+		via     *model.FormSubmitSurface
 		want    string
 	}{
+		{
+			name: "answered by an agent",
+			via:  &mcp,
+			want: "form-7 · Release decisions\nhttps://t.example/forms/form-7\nAnswered by an agent through MCP\n\n" +
+				"1. Environment?: Staging\n   Note: Safe\n" +
+				"2. Regions?: Europe, Other: Mars\n" +
+				"3. Keys rotated?: Yes\n" +
+				"4. Why?: line one\nline two\n" +
+				"5. Skipped?: No answer",
+		},
 		{
 			name: "without a comment",
 			want: "form-7 · Release decisions\nhttps://t.example/forms/form-7\n\n" +
@@ -90,6 +102,7 @@ func TestUIFormCopyText(t *testing.T) {
 			t.Parallel()
 			f := form
 			f.Comment = tc.comment
+			f.SubmittedVia = tc.via
 			if got := uiFormCopyText(f, "https://t.example/forms/form-7"); got != tc.want {
 				t.Fatalf("copy text =\n%q\nwant\n%q", got, tc.want)
 			}
