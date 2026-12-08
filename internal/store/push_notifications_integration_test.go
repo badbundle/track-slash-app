@@ -298,7 +298,9 @@ func TestPushNotificationChangeCategoriesAndDeliveryAuthorization(t *testing.T) 
 
 // A browser that is signed out must stop showing the account's notifications,
 // and nothing records which session a subscription was made in, so ending
-// sessions turns push off on every browser of the account.
+// sessions turns push off on every browser of the account. The iOS app signs
+// in with its own token, which ending web sessions leaves alone, so its device
+// keeps getting pushes.
 func TestEndingSessionsDisablesEveryPushSubscription(t *testing.T) {
 	t.Parallel()
 	env := newSprintsEnv(t)
@@ -312,6 +314,10 @@ func TestEndingSessionsDisablesEveryPushSubscription(t *testing.T) {
 	phone := "https://push.example.test/" + uuid.NewString()
 	bystanderEndpoint := "https://push.example.test/" + uuid.NewString()
 	mustUpsertPushSubscription(t, env, bystander.ID, bystanderEndpoint)
+	iPhone := strings.Repeat("ab", 32)
+	if _, err := env.store.UpsertAPNsDevice(env.ctx, member.ID, iPhone, "iPhone"); err != nil {
+		t.Fatalf("UpsertAPNsDevice: %v", err)
+	}
 
 	for _, revoke := range []struct {
 		name string
@@ -331,8 +337,8 @@ func TestEndingSessionsDisablesEveryPushSubscription(t *testing.T) {
 		}); err != nil {
 			t.Fatalf("CreateIssue: %v", err)
 		}
-		if created := mustMaterializePushEvents(t, env); created != 2 {
-			t.Fatalf("%s: queued deliveries = %d, want 2", revoke.name, created)
+		if created := mustMaterializePushEvents(t, env); created != 3 {
+			t.Fatalf("%s: queued deliveries = %d, want 3", revoke.name, created)
 		}
 
 		if _, err := revoke.call(); err != nil {
@@ -346,12 +352,30 @@ func TestEndingSessionsDisablesEveryPushSubscription(t *testing.T) {
 		if active, err := env.store.PushSubscriptionActive(env.ctx, bystander.ID, bystanderEndpoint); err != nil || !active {
 			t.Fatalf("%s: another user's subscription active = %v, %v", revoke.name, active, err)
 		}
+		if active, err := env.store.PushSubscriptionActive(env.ctx, member.ID, iPhone); err != nil || !active {
+			t.Fatalf("%s: iOS device active = %v, %v", revoke.name, active, err)
+		}
+		// Only the iOS device's delivery is still waiting.
 		var pending int
 		if err := env.pool.QueryRow(env.ctx, `
-			SELECT count(*) FROM push_notification_deliveries
-			WHERE user_id = $1 AND delivered_at IS NULL AND suppressed_at IS NULL AND failed_at IS NULL
+			SELECT count(*) FROM push_notification_deliveries d
+			JOIN push_subscriptions s ON s.id = d.subscription_id
+			WHERE d.user_id = $1 AND d.delivered_at IS NULL AND d.suppressed_at IS NULL AND d.failed_at IS NULL
+			  AND s.kind = 'apns'
+		`, member.ID).Scan(&pending); err != nil || pending != 1 {
+			t.Fatalf("%s: pending iOS deliveries = %d, %v", revoke.name, pending, err)
+		}
+		if err := env.pool.QueryRow(env.ctx, `
+			SELECT count(*) FROM push_notification_deliveries d
+			JOIN push_subscriptions s ON s.id = d.subscription_id
+			WHERE d.user_id = $1 AND d.delivered_at IS NULL AND d.suppressed_at IS NULL AND d.failed_at IS NULL
+			  AND s.kind = 'web'
 		`, member.ID).Scan(&pending); err != nil || pending != 0 {
-			t.Fatalf("%s: pending deliveries = %d, %v", revoke.name, pending, err)
+			t.Fatalf("%s: pending browser deliveries = %d, %v", revoke.name, pending, err)
+		}
+		// Clear the iOS delivery so the next round counts only its own.
+		if _, err := env.pool.Exec(env.ctx, `UPDATE push_notification_deliveries SET delivered_at = now() WHERE user_id = $1 AND delivered_at IS NULL`, member.ID); err != nil {
+			t.Fatalf("%s: clear deliveries: %v", revoke.name, err)
 		}
 	}
 }

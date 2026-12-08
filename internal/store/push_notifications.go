@@ -349,12 +349,14 @@ func (s *Store) DisablePushSubscription(ctx context.Context, userID uuid.UUID, e
 }
 
 // disableUserPushSubscriptions disables every browser push subscription of a
-// user and suppresses whatever was still queued for them.
+// user and suppresses whatever was still queued for them. It runs when web
+// sessions end. An iOS device keeps its pushes: the app signs in with its own
+// token, which ending web sessions leaves alone, as it does every API token.
 func disableUserPushSubscriptions(ctx context.Context, tx pgx.Tx, userID uuid.UUID) error {
 	if _, err := tx.Exec(ctx, `
 		UPDATE push_subscriptions
 		SET disabled_at = now(), updated_at = now()
-		WHERE user_id = $1 AND disabled_at IS NULL
+		WHERE user_id = $1 AND kind = 'web' AND disabled_at IS NULL
 	`, userID); err != nil {
 		return err
 	}
@@ -362,7 +364,7 @@ func disableUserPushSubscriptions(ctx context.Context, tx pgx.Tx, userID uuid.UU
 		UPDATE push_notification_deliveries d
 		SET suppressed_at = now(), locked_at = NULL, last_error = 'browser subscription disabled'
 		FROM push_subscriptions s
-		WHERE s.id = d.subscription_id AND s.user_id = $1
+		WHERE s.id = d.subscription_id AND s.user_id = $1 AND s.kind = 'web'
 		  AND d.delivered_at IS NULL AND d.suppressed_at IS NULL AND d.failed_at IS NULL
 	`, userID)
 	return err
