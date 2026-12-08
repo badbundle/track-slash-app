@@ -53,6 +53,7 @@ type Server struct {
 	requestTimeout       time.Duration
 	authRequestTimeout   time.Duration
 	uploadTimeout        time.Duration
+	downloadIdleTimeout  time.Duration
 	formWaitMax          time.Duration
 	formWaitPoll         time.Duration
 	formWaits            *formWaitLimiter
@@ -64,14 +65,15 @@ type Server struct {
 }
 
 type Options struct {
-	CORSAllowedOrigins []string
-	PublicOrigin       string
-	SessionTTL         time.Duration
-	AuthRateLimit      AuthRateLimitOptions
-	TrustedProxyCIDRs  []net.IPNet
-	RequestTimeout     time.Duration
-	AuthRequestTimeout time.Duration
-	UploadTimeout      time.Duration
+	CORSAllowedOrigins  []string
+	PublicOrigin        string
+	SessionTTL          time.Duration
+	AuthRateLimit       AuthRateLimitOptions
+	TrustedProxyCIDRs   []net.IPNet
+	RequestTimeout      time.Duration
+	AuthRequestTimeout  time.Duration
+	UploadTimeout       time.Duration
+	DownloadIdleTimeout time.Duration
 	// FormWait bounds waiting for a form to be answered: the longest one
 	// request waits, how often it reads the form again, and how many requests
 	// may wait at once on one form and in total. Zero values use the defaults.
@@ -125,6 +127,10 @@ func NewWithOptions(s *store.Store, hub *realtime.Hub, opts Options) *Server {
 	if uploadTimeout <= 0 {
 		uploadTimeout = 2 * time.Minute
 	}
+	downloadIdleTimeout := opts.DownloadIdleTimeout
+	if downloadIdleTimeout <= 0 {
+		downloadIdleTimeout = 30 * time.Second
+	}
 	formWaitMax := opts.FormWait.Max
 	if formWaitMax <= 0 {
 		formWaitMax = defaultFormWaitMax
@@ -152,6 +158,7 @@ func NewWithOptions(s *store.Store, hub *realtime.Hub, opts Options) *Server {
 		requestTimeout:       requestTimeout,
 		authRequestTimeout:   authRequestTimeout,
 		uploadTimeout:        uploadTimeout,
+		downloadIdleTimeout:  downloadIdleTimeout,
 		formWaitMax:          formWaitMax,
 		formWaitPoll:         formWaitPoll,
 		formWaits:            newFormWaitLimiter(opts.FormWait.PerForm, opts.FormWait.Total),

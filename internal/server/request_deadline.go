@@ -9,7 +9,7 @@ import (
 
 func (s *Server) requestDeadline(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if isLongLivedRequest(r.URL.Path) {
+		if isLongLivedRequest(r.URL.Path) || isDownloadRequest(r) {
 			next.ServeHTTP(w, r)
 			return
 		}
@@ -32,6 +32,11 @@ func (s *Server) requestTimeoutFor(r *http.Request) time.Duration {
 	if strings.HasPrefix(contentType, "multipart/form-data") {
 		return s.uploadTimeout
 	}
+	// MCP is stateless JSON with no stream, but a tool call can carry an
+	// attachment as base64, so it gets as long as a multipart upload.
+	if r.URL.Path == mcpPath {
+		return s.uploadTimeout
+	}
 	if strings.Contains(r.URL.Path, "passkey") {
 		return s.authRequestTimeout
 	}
@@ -45,9 +50,21 @@ func (s *Server) requestTimeoutFor(r *http.Request) time.Duration {
 
 func isLongLivedRequest(path string) bool {
 	switch path {
-	case "/api/v1/ws", "/realtime", "/mcp", devReloadPath:
+	case "/api/v1/ws", "/realtime", devReloadPath:
 		return true
 	default:
 		return false
 	}
+}
+
+// isDownloadRequest reports whether r fetches stored object bytes: every such
+// route ends in /content, and a form file's download URL holds its key. A
+// large file over a slow link can take longer than any fixed deadline, so
+// streamStorageObjectContent and streamFormMediaContent cut a download off
+// only when it stops making progress.
+func isDownloadRequest(r *http.Request) bool {
+	if r.Method != http.MethodGet && r.Method != http.MethodHead {
+		return false
+	}
+	return strings.HasSuffix(r.URL.Path, "/content") || strings.HasPrefix(r.URL.Path, formFileRoutePrefix)
 }

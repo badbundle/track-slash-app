@@ -211,9 +211,11 @@ Request contexts and body reads use these deadlines:
 
 - 15 seconds for ordinary form and JSON requests;
 - 30 seconds for passkey/WebAuthn requests;
-- 2 minutes for multipart uploads.
+- 2 minutes for multipart uploads and MCP requests, which can carry an attachment as base64.
 
-HTTP headers retain a separate five-second read deadline. WebSocket, MCP, and development reload streams are explicitly excluded from request deadlines; idle keep-alive HTTP connections are closed after 60 seconds.
+HTTP headers retain a separate five-second read deadline. WebSocket and development reload streams are explicitly excluded from request deadlines; idle keep-alive HTTP connections are closed after 60 seconds.
+
+File downloads (the `GET` routes ending in `/content`) are excluded too, so a large file over a slow link can finish. A download is cut off instead when reading from object storage or writing to the client makes no progress for 30 seconds. Downloads do not support `Range` requests, so an interrupted one starts again from the beginning.
 
 ### OAuth connectors
 
