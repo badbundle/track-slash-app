@@ -1,7 +1,6 @@
 package server
 
 import (
-	"bytes"
 	"context"
 	"errors"
 	"io"
@@ -27,6 +26,10 @@ const (
 	maxStorageObjectContentTypeLength = 255
 	storageMultipartOverheadBytes     = 1024 * 1024
 	storageCleanupTimeout             = 5 * time.Second
+
+	// storageMultipartMemoryBytes is how much of an upload's file part is
+	// held in memory; the rest is spooled to a temp file.
+	storageMultipartMemoryBytes = 1024 * 1024
 )
 
 func (s *Server) createStorageObject(w http.ResponseWriter, r *http.Request) {
@@ -60,6 +63,7 @@ func (s *Server) storeUploadedObject(w http.ResponseWriter, r *http.Request, pro
 	if !parseUploadRequest(w, r, maxFileBytes, 1) {
 		return model.StorageObject{}, false
 	}
+	defer removeUploadTempFiles(r)
 	file, header, err := r.FormFile("file")
 	if err != nil {
 		writeError(w, http.StatusBadRequest, "file required")
@@ -71,6 +75,9 @@ func (s *Server) storeUploadedObject(w http.ResponseWriter, r *http.Request, pro
 
 // parseUploadRequest reads a multipart request that carries up to files files
 // of at most maxFileBytes each, and answers the request itself when it cannot.
+// Only storageMultipartMemoryBytes of it is held in memory and the rest is
+// spooled to temp files, which the caller removes with removeUploadTempFiles
+// once it is done with the files.
 func parseUploadRequest(w http.ResponseWriter, r *http.Request, maxFileBytes int64, files int) bool {
 	contentType := strings.ToLower(strings.TrimSpace(r.Header.Get("Content-Type")))
 	if !strings.HasPrefix(contentType, "multipart/form-data") {
@@ -79,7 +86,7 @@ func parseUploadRequest(w http.ResponseWriter, r *http.Request, maxFileBytes int
 	}
 	limit := maxFileBytes*int64(files) + storageMultipartOverheadBytes
 	r.Body = http.MaxBytesReader(w, r.Body, limit)
-	if err := r.ParseMultipartForm(limit); err != nil {
+	if err := r.ParseMultipartForm(storageMultipartMemoryBytes); err != nil {
 		var maxBytesErr *http.MaxBytesError
 		if errors.As(err, &maxBytesErr) {
 			writeError(w, http.StatusRequestEntityTooLarge, "file too large")
@@ -89,6 +96,15 @@ func parseUploadRequest(w http.ResponseWriter, r *http.Request, maxFileBytes int
 		return false
 	}
 	return true
+}
+
+// removeUploadTempFiles removes the temp files parseUploadRequest spooled. net/http
+// removes only those of the request it was handed, and middleware has replaced
+// that one by now.
+func removeUploadTempFiles(r *http.Request) {
+	if r.MultipartForm != nil {
+		_ = r.MultipartForm.RemoveAll()
+	}
 }
 
 // storeUploadedFile writes one uploaded file's bytes to object storage and
@@ -108,14 +124,14 @@ func (s *Server) storeUploadedFile(w http.ResponseWriter, r *http.Request, file 
 	if declare != nil {
 		declared = declare(filename, declared)
 	}
-	contentType, body, err := storageUploadContentTypeAndBody(file, declared)
+	contentType, err := storageUploadContentType(file, declared)
 	if err != nil {
 		writeError(w, http.StatusBadRequest, err.Error())
 		return model.StorageObject{}, false
 	}
 
 	objectID := uuid.New()
-	stored, err := s.objectStorage.Put(r.Context(), projectID, objectID, body)
+	stored, err := s.objectStorage.Put(r.Context(), projectID, objectID, file)
 	if err != nil {
 		writeStorageError(w, err)
 		return model.StorageObject{}, false
@@ -239,6 +255,9 @@ func (s *Server) streamStorageObjectContent(w http.ResponseWriter, r *http.Reque
 func setStoredContentHeaders(w http.ResponseWriter, object model.StorageObject, contentType, disposition string) {
 	w.Header().Set("Content-Type", contentType)
 	w.Header().Set("ETag", `"`+object.SHA256+`"`)
+	// Every file is served through an access check, even on a public project,
+	// where a block still applies, so none is kept by a cache.
+	w.Header().Set("Cache-Control", "private, no-store")
 	w.Header().Set("X-Content-Type-Options", "nosniff")
 	// Added beside the site-wide policy, not in place of it: a browser
 	// enforces every policy it is given, so this only narrows it.
@@ -447,14 +466,19 @@ func normalizeStorageObjectContentType(raw string, sample []byte) string {
 	return mediaType
 }
 
-func storageUploadContentTypeAndBody(file io.Reader, rawContentType string) (string, io.Reader, error) {
+// storageUploadContentType sniffs an upload's first bytes and rewinds it, so
+// the backend is handed the file itself: one that needs the length up front
+// can then stream it from its temp file instead of buffering it.
+func storageUploadContentType(file io.ReadSeeker, rawContentType string) (string, error) {
 	head := make([]byte, 512)
 	n, err := io.ReadFull(file, head)
 	if err != nil && !errors.Is(err, io.EOF) && !errors.Is(err, io.ErrUnexpectedEOF) {
-		return "", nil, errors.New("unable to read upload")
+		return "", errors.New("unable to read upload")
 	}
-	head = head[:n]
-	return normalizeStorageObjectContentType(rawContentType, head), io.MultiReader(bytes.NewReader(head), file), nil
+	if _, err := file.Seek(0, io.SeekStart); err != nil {
+		return "", errors.New("unable to read upload")
+	}
+	return normalizeStorageObjectContentType(rawContentType, head[:n]), nil
 }
 
 func storageObjectSafeInlineImage(object model.StorageObject) bool {
