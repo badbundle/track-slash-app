@@ -12,7 +12,6 @@ import (
 	"time"
 
 	"github.com/go-chi/chi/v5"
-	"github.com/go-chi/chi/v5/middleware"
 	"github.com/google/uuid"
 
 	"github.com/bradleymackey/track-slash/internal/model"
@@ -215,44 +214,10 @@ func (s *Server) getFormWait(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, formWaitResponse{Status: status})
 }
 
-// formSecretRoutes are the routes whose path holds a secret key. The request
-// log shows their path without it.
+// formSecretRoutes are the routes whose path holds a secret key. The access
+// log shows their path without it (loggedRequestPath).
 var formSecretRoutes = []struct{ prefix, placeholder string }{
 	{formWaitRoutePrefix, "[wait-key]"},
 	{formUploadRoutePrefix, "[upload-key]"},
 	{formFileRoutePrefix, "[file-key]"},
-}
-
-// logRequests is the request log, with the key of a wait URL, an upload URL or
-// a download URL left out: a secret in a URL should not be written to the log.
-func logRequests(next http.Handler) http.Handler {
-	logged := middleware.Logger(next)
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		uri, secret := redactedSecretRouteURI(r)
-		if !secret {
-			logged.ServeHTTP(w, r)
-			return
-		}
-		shown := r.Clone(r.Context())
-		shown.RequestURI = uri
-		middleware.Logger(http.HandlerFunc(func(w http.ResponseWriter, entry *http.Request) {
-			// The handler gets the real request, with the log entry's context.
-			next.ServeHTTP(w, r.WithContext(entry.Context()))
-		})).ServeHTTP(w, shown)
-	})
-}
-
-// redactedSecretRouteURI is a request line without its secret key, and
-// whether the request was for a route that holds one.
-func redactedSecretRouteURI(r *http.Request) (string, bool) {
-	for _, route := range formSecretRoutes {
-		if strings.HasPrefix(r.URL.Path, route.prefix) {
-			uri := route.prefix + route.placeholder
-			if r.URL.RawQuery != "" {
-				uri += "?" + r.URL.RawQuery
-			}
-			return uri, true
-		}
-	}
-	return "", false
 }
