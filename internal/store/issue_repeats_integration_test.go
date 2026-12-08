@@ -507,6 +507,243 @@ func TestIssueRepeatConcurrentCompletion(t *testing.T) {
 	}
 }
 
+// raceCompletion completes a repeating issue while other runs. A test
+// transaction holds the issue's series, so the completion stops there with
+// the locks it took before; other starts once the completion waits and runs
+// until it waits too or finishes. Then the series is let go.
+func raceCompletion(t *testing.T, env *sprintsTestEnv, issue model.Issue, other func() error) (completeErr, otherErr error) {
+	t.Helper()
+	return raceCompletionHolding(t, env, issue, `SELECT 1 FROM issue_repeats WHERE id = $1 FOR UPDATE`, issue.Repeat.ID, other)
+}
+
+// raceCompletionHolding is raceCompletion with the test transaction holding
+// the row hold locks instead of the series.
+func raceCompletionHolding(t *testing.T, env *sprintsTestEnv, issue model.Issue, hold string, holdID uuid.UUID, other func() error) (completeErr, otherErr error) {
+	t.Helper()
+	blocker, err := env.pool.Begin(env.ctx)
+	if err != nil {
+		t.Fatalf("begin blocker: %v", err)
+	}
+	defer func() { _ = blocker.Rollback(env.ctx) }()
+	if _, err := blocker.Exec(env.ctx, hold, holdID); err != nil {
+		t.Fatalf("hold lock: %v", err)
+	}
+	completed := make(chan error, 1)
+	go func() {
+		done := model.StatusDone
+		_, err := env.store.UpdateIssue(env.ctx, issue.ID, store.UpdateIssueParams{Status: &done})
+		completed <- err
+	}()
+	finished := make(chan error, 1)
+	waitForLockWaits(t, env, 1, nil)
+	go func() { finished <- other() }()
+	waitForLockWaits(t, env, 2, finished)
+	if err := blocker.Rollback(env.ctx); err != nil {
+		t.Fatalf("release lock: %v", err)
+	}
+	return <-completed, <-finished
+}
+
+// waitForLockWaits waits until n sessions in the test's database are waiting
+// on a lock, or until done has a result, which it puts back.
+func waitForLockWaits(t *testing.T, env *sprintsTestEnv, n int, done chan error) {
+	t.Helper()
+	deadline := time.Now().Add(10 * time.Second)
+	for {
+		var waiting int
+		if err := env.pool.QueryRow(env.ctx, `
+			SELECT count(*) FROM pg_stat_activity
+			WHERE datname = current_database() AND wait_event_type = 'Lock'
+		`).Scan(&waiting); err != nil {
+			t.Fatalf("count lock waits: %v", err)
+		}
+		if waiting >= n {
+			return
+		}
+		select {
+		case err := <-done:
+			done <- err
+			return
+		default:
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("%d sessions wait on a lock, want %d", waiting, n)
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+}
+
+// TRACK-111: completing a repeating issue takes its project's lock before the
+// issue's, the order linking it and adding context to it use, so none of
+// them deadlock.
+func TestIssueRepeatCompletionLockOrder(t *testing.T) {
+	t.Parallel()
+	env := newSprintsEnv(t)
+	setRepeatClock(env, "2026-10-05T12:00:00Z")
+	project, err := env.store.GetProject(env.ctx, env.projectID)
+	if err != nil {
+		t.Fatalf("GetProject: %v", err)
+	}
+	other := mustCreateIssue(t, env, "Neighbour")
+	for name, run := range map[string]func(issue model.Issue) error{
+		"link to it": func(issue model.Issue) error {
+			_, err := env.store.CreateIssueLink(env.ctx, store.CreateIssueLinkParams{SourceID: other.ID, TargetID: issue.ID, LinkType: model.LinkTypeRelatesTo})
+			return err
+		},
+		"link from it": func(issue model.Issue) error {
+			_, err := env.store.CreateIssueLink(env.ctx, store.CreateIssueLinkParams{SourceID: issue.ID, TargetID: other.ID, LinkType: model.LinkTypeBlocks})
+			return err
+		},
+		"add context to it": func(issue model.Issue) error {
+			_, err := env.store.CreateIssueContext(env.ctx, store.CreateIssueContextParams{IssueID: issue.ID, Title: "Notes", Body: "Context", CreatedByID: project.OwnerID})
+			return err
+		},
+		"add a sub-issue to it": func(issue model.Issue) error {
+			_, err := env.store.CreateSubIssue(env.ctx, store.CreateSubIssueParams{ParentIssueID: issue.ID, Title: "Step"})
+			return err
+		},
+	} {
+		issue, err := env.store.CreateIssue(env.ctx, store.CreateIssueParams{ProjectID: env.projectID, Title: "Repeat while " + name, Repeat: &store.IssueRepeatSetting{Rule: mustRepeatRule(t, "daily")}})
+		if err != nil {
+			t.Fatalf("CreateIssue: %v", err)
+		}
+		completeErr, otherErr := raceCompletion(t, env, issue, func() error { return run(issue) })
+		if completeErr != nil || otherErr != nil {
+			t.Fatalf("complete while %s: complete err = %v, other err = %v", name, completeErr, otherErr)
+		}
+		if got := repetitionCount(t, env, issue.Repeat.ID); got != 2 {
+			t.Fatalf("repetitions after completing while %s = %d, want 2", name, got)
+		}
+	}
+}
+
+// A repeating sub-issue's next repetition follows its parent: completing it
+// locks the parent first, so making the parent private or deleting it
+// meanwhile neither deadlocks nor leaves the repetition public or live.
+func TestIssueRepeatSubIssueFollowsItsParent(t *testing.T) {
+	t.Parallel()
+	env := newSprintsEnv(t)
+	setRepeatClock(env, "2026-10-05T12:00:00Z")
+	repeatingSubIssue := func(title string) (model.Issue, model.Issue) {
+		t.Helper()
+		parent := mustCreateIssue(t, env, title)
+		sub, err := env.store.CreateSubIssue(env.ctx, store.CreateSubIssueParams{
+			ParentIssueID: parent.ID, Title: "Repeating step", Repeat: &store.IssueRepeatSetting{Rule: mustRepeatRule(t, "daily")},
+		})
+		if err != nil {
+			t.Fatalf("CreateSubIssue: %v", err)
+		}
+		return parent, sub
+	}
+	repetition := func(sub model.Issue) (private, live bool) {
+		t.Helper()
+		if err := env.pool.QueryRow(env.ctx, `
+			SELECT private, deleted_at IS NULL FROM issues WHERE repeat_id = $1 AND id <> $2
+		`, sub.Repeat.ID, sub.ID).Scan(&private, &live); err != nil {
+			t.Fatalf("read next repetition: %v", err)
+		}
+		return private, live
+	}
+
+	parent, sub := repeatingSubIssue("Made private meanwhile")
+	completeErr, otherErr := raceCompletion(t, env, sub, func() error {
+		private := true
+		_, err := env.store.UpdateIssue(env.ctx, parent.ID, store.UpdateIssueParams{Private: &private})
+		return err
+	})
+	if completeErr != nil || otherErr != nil {
+		t.Fatalf("complete while the parent goes private: %v, %v", completeErr, otherErr)
+	}
+	if private, live := repetition(sub); !private || !live {
+		t.Fatalf("next repetition under a private parent: private %v live %v", private, live)
+	}
+
+	parent, sub = repeatingSubIssue("Deleted meanwhile")
+	completeErr, otherErr = raceCompletion(t, env, sub, func() error { return env.store.DeleteIssue(env.ctx, parent.ID) })
+	if completeErr != nil || otherErr != nil {
+		t.Fatalf("complete while the parent is deleted: %v, %v", completeErr, otherErr)
+	}
+	if _, live := repetition(sub); live {
+		t.Fatal("next repetition outlived its deleted parent")
+	}
+
+	// Linking from the sub-issue waits behind a completion held up at the
+	// parent, which already holds the project.
+	other := mustCreateIssue(t, env, "Linked from a repeating step")
+	parent, sub = repeatingSubIssue("Held")
+	completeErr, otherErr = raceCompletionHolding(t, env, sub, `SELECT 1 FROM issues WHERE id = $1 FOR UPDATE`, parent.ID, func() error {
+		_, err := env.store.CreateIssueLink(env.ctx, store.CreateIssueLinkParams{SourceID: sub.ID, TargetID: other.ID, LinkType: model.LinkTypeBlocks})
+		return err
+	})
+	if completeErr != nil || otherErr != nil {
+		t.Fatalf("complete while linking from it: %v, %v", completeErr, otherErr)
+	}
+
+	// Should a public sub-issue sit under a private parent, or a live one
+	// under a deleted parent, the parent still wins.
+	parent, sub = repeatingSubIssue("Private parent")
+	if _, err := env.pool.Exec(env.ctx, `UPDATE issues SET private = true WHERE id = $1`, parent.ID); err != nil {
+		t.Fatalf("make parent private: %v", err)
+	}
+	completeIssue(t, env, sub.ID)
+	if private, _ := repetition(sub); !private {
+		t.Fatal("next repetition under a private parent is public")
+	}
+	parent, sub = repeatingSubIssue("Deleted parent")
+	if _, err := env.pool.Exec(env.ctx, `UPDATE issues SET deleted_at = now() WHERE id = $1`, parent.ID); err != nil {
+		t.Fatalf("delete parent: %v", err)
+	}
+	if got := completeIssue(t, env, sub.ID); got.Repeat == nil || got.Repeat.Current || got.Repeat.Next != nil {
+		t.Fatalf("completed under a deleted parent: %+v", got.Repeat)
+	}
+	if got := repetitionCount(t, env, sub.Repeat.ID); got != 1 {
+		t.Fatalf("repetitions under a deleted parent = %d, want 1", got)
+	}
+}
+
+// An edit that holds the issue when completion starts still logs its change:
+// the project lock completion takes first doesn't hold up the changelog
+// entry's check of its project.
+func TestIssueRepeatCompletionWaitsForAnEdit(t *testing.T) {
+	t.Parallel()
+	env := newSprintsEnv(t)
+	setRepeatClock(env, "2026-10-05T12:00:00Z")
+	issue, err := env.store.CreateIssue(env.ctx, store.CreateIssueParams{ProjectID: env.projectID, Title: "Edited", Repeat: &store.IssueRepeatSetting{Rule: mustRepeatRule(t, "daily")}})
+	if err != nil {
+		t.Fatalf("CreateIssue: %v", err)
+	}
+	edit, err := env.pool.Begin(env.ctx)
+	if err != nil {
+		t.Fatalf("begin edit: %v", err)
+	}
+	defer func() { _ = edit.Rollback(env.ctx) }()
+	if _, err := edit.Exec(env.ctx, `SELECT 1 FROM issues WHERE id = $1 FOR UPDATE`, issue.ID); err != nil {
+		t.Fatalf("lock issue: %v", err)
+	}
+	completed := make(chan error, 1)
+	go func() {
+		done := model.StatusDone
+		_, err := env.store.UpdateIssue(env.ctx, issue.ID, store.UpdateIssueParams{Status: &done})
+		completed <- err
+	}()
+	waitForLockWaits(t, env, 1, completed)
+	if _, err := edit.Exec(env.ctx, `
+		INSERT INTO project_changelog_entries (project_id, entity, op, entity_id, issue_id, summary)
+		VALUES ($1, 'issue', 'update', $2, $2, 'Edited')
+	`, env.projectID, issue.ID); err != nil {
+		t.Fatalf("log edit: %v", err)
+	}
+	if err := edit.Commit(env.ctx); err != nil {
+		t.Fatalf("commit edit: %v", err)
+	}
+	if err := <-completed; err != nil {
+		t.Fatalf("complete after edit: %v", err)
+	}
+	if got := repetitionCount(t, env, issue.Repeat.ID); got != 2 {
+		t.Fatalf("repetitions = %d, want 2", got)
+	}
+}
+
 func TestIssueRepeatDeleteRestoreSubIssueAndPeople(t *testing.T) {
 	t.Parallel()
 	env := newSprintsEnv(t)
@@ -632,6 +869,24 @@ func TestIssueRepeatPrivateNeighbours(t *testing.T) {
 	}
 	if got := mustGetIssue(t, env, first.ID); got.Repeat.Next == nil || got.Repeat.Next.Number != second.Number {
 		t.Fatalf("private repetition next = %+v", got.Repeat.Next)
+	}
+}
+
+// A ref past the INT range can't name an object, so completing an issue
+// whose description holds one still creates the next repetition, with the ref
+// left as it was.
+func TestIssueRepeatIgnoresOutOfRangeDescriptionRefs(t *testing.T) {
+	t.Parallel()
+	env := newSprintsEnv(t)
+	setRepeatClock(env, "2026-10-05T12:00:00Z")
+	description := "Huge ![h](object-3000000000) and [h]: object-99999999999"
+	issue, err := env.store.CreateIssue(env.ctx, store.CreateIssueParams{ProjectID: env.projectID, Title: "Daily check", Description: description, Repeat: &store.IssueRepeatSetting{Rule: mustRepeatRule(t, "daily")}})
+	if err != nil {
+		t.Fatalf("CreateIssue: %v", err)
+	}
+	second := nextRepetition(t, env, completeIssue(t, env, issue.ID))
+	if second.Description != description {
+		t.Fatalf("next description = %q, want %q", second.Description, description)
 	}
 }
 

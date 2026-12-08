@@ -13,12 +13,15 @@ import (
 )
 
 func (s *Server) uiLoginPage(w http.ResponseWriter, r *http.Request) {
-	s.renderUILogin(w, r, http.StatusOK, uiLoginData{
-		Next: safeUINext(r.URL.Query().Get("next")),
-	})
+	data := uiLoginData{Next: safeUINext(r.URL.Query().Get("next"))}
+	if s.emailEnabled() && r.URL.Query().Get("password_reset") == "done" {
+		data.Notice = uiResetPasswordDone
+	}
+	s.renderUILogin(w, r, http.StatusOK, data)
 }
 
 func (s *Server) renderUILogin(w http.ResponseWriter, r *http.Request, status int, data uiLoginData) {
+	data.ForgotPassword = s.emailEnabled()
 	if data.CSRFToken == "" {
 		var err error
 		data.CSRFToken, err = s.ensureUIPreAuthCSRFToken(w, r)
@@ -90,16 +93,21 @@ func (s *Server) uiSignup(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	next := safeUINext(r.Form.Get("next"))
-	if !s.allowAuthIdentifier(w, r.Form.Get("username")) {
-		return
-	}
 	previewTermsVersion, err := s.previewTermsVersion(r.Form.Get("accept_terms") == "on")
 	if err != nil {
 		s.renderUISignup(w, r, http.StatusBadRequest, uiSignupData{Error: err.Error(), Next: next})
 		return
 	}
+	username, err := store.NormalizeUsername(r.Form.Get("username"))
+	if err != nil {
+		s.renderUISignup(w, r, http.StatusBadRequest, uiSignupData{Error: err.Error(), Next: next})
+		return
+	}
+	if !s.allowAuthIdentifier(w, signupKey(username)) {
+		return
+	}
 	u, err := s.store.CreateAccount(r.Context(), store.CreateAccountParams{
-		Username:            r.Form.Get("username"),
+		Username:            username,
 		Password:            r.Form.Get("password"),
 		Name:                r.Form.Get("name"),
 		PreviewTermsVersion: previewTermsVersion,
@@ -127,7 +135,15 @@ func (s *Server) uiLogout(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.clearUISessionCookie(w, r)
+	clearUISiteData(w)
 	http.Redirect(w, r, "/login", http.StatusSeeOther)
+}
+
+// clearUISiteData has a browser that is signing out drop what it kept of the
+// account: htmx's history cache of pages in localStorage, cached responses,
+// and the service worker, which takes its push subscription with it.
+func clearUISiteData(w http.ResponseWriter) {
+	w.Header().Set("Clear-Site-Data", `"cache", "storage"`)
 }
 
 func (s *Server) revokeUISessionCookie(ctx context.Context, r *http.Request) error {
@@ -144,6 +160,15 @@ func (s *Server) revokeUISessionCookie(ctx context.Context, r *http.Request) err
 	}
 	if auth.Token.Kind != model.AuthTokenKindSession {
 		return nil
+	}
+	// The sign-out form names this browser's push subscription when it has one,
+	// so the server stops sending to it.
+	if endpoint := r.PostFormValue("push_endpoint"); endpoint != "" {
+		if err := s.store.DisablePushSubscription(ctx, auth.User.ID, endpoint); err != nil && !errors.Is(err, store.ErrNotFound) {
+			// Defensive: not found is the only expected failure; anything else
+			// is a DB outage.
+			return err
+		}
 	}
 	if err := s.store.RevokeAuthTokenForUser(ctx, auth.User.ID, auth.Token.ID); err != nil && !errors.Is(err, store.ErrNotFound) {
 		return err
@@ -225,6 +250,9 @@ func (s *Server) uiAuthMiddleware(next http.Handler) http.Handler {
 			redirectUILogin(w, r)
 			return
 		}
+		// Everything past here is rendered for this one user, so no cache,
+		// shared or the browser's own, may keep a copy.
+		w.Header().Set("Cache-Control", "private, no-store")
 		ctx := context.WithValue(r.Context(), authContextKey{}, authContext{User: auth.User, Token: auth.Token})
 		ctx = store.WithActor(ctx, auth.User.ID)
 		next.ServeHTTP(w, r.WithContext(ctx))

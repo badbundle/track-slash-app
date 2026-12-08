@@ -434,9 +434,9 @@ func TestFormFileDownloadURL(t *testing.T) {
 		res, body := e.doRaw(t, "", http.MethodGet, strings.TrimPrefix(created.DownloadURL, "/api/v1"), nil, "")
 		sum := sha256.Sum256(formMediaPNG)
 		if res.StatusCode != http.StatusOK || !bytes.Equal(body, formMediaPNG) || res.Header.Get("Content-Type") != "image/png" ||
-			res.Header.Get("Cache-Control") != "no-store" || res.Header.Get("ETag") != `"`+hex.EncodeToString(sum[:])+`"` {
+			res.Header.Get("Cache-Control") != "private, no-store" || res.Header.Get("ETag") != `"`+hex.EncodeToString(sum[:])+`"` {
 			// the ETag is the stored hash, which the storage service computed
-			if res.StatusCode != http.StatusOK || !bytes.Equal(body, formMediaPNG) || res.Header.Get("Cache-Control") != "no-store" {
+			if res.StatusCode != http.StatusOK || !bytes.Equal(body, formMediaPNG) || res.Header.Get("Cache-Control") != "private, no-store" {
 				t.Fatalf("%s: GET code = %d type = %q cache = %q", name, res.StatusCode, res.Header.Get("Content-Type"), res.Header.Get("Cache-Control"))
 			}
 		}

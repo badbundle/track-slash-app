@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net/netip"
 	"net/url"
 	"regexp"
 	"sort"
@@ -245,6 +246,9 @@ func normalizePushSubscription(p UpsertPushSubscriptionParams) (string, string, 
 	if err != nil || parsed.Scheme != "https" || parsed.Host == "" || parsed.User != nil || len(endpoint) > 4096 {
 		return "", "", "", "", fmt.Errorf("push endpoint must be an HTTPS URL: %w", ErrConflict)
 	}
+	if !pushEndpointHostAllowed(parsed.Hostname()) {
+		return "", "", "", "", fmt.Errorf("push endpoint must be a public address: %w", ErrConflict)
+	}
 	p256dh := strings.TrimSpace(p.P256DH)
 	authSecret := strings.TrimSpace(p.AuthSecret)
 	publicKey, publicErr := base64.RawURLEncoding.DecodeString(p256dh)
@@ -257,6 +261,46 @@ func normalizePushSubscription(p UpsertPushSubscriptionParams) (string, string, 
 		return "", "", "", "", fmt.Errorf("push subscription user agent is too long: %w", ErrConflict)
 	}
 	return endpoint, p256dh, authSecret, userAgent, nil
+}
+
+// pushEndpointHostAllowed refuses an endpoint that names this host or a
+// private network outright. A hostname is checked again once resolved, when a
+// delivery connects to it.
+func pushEndpointHostAllowed(host string) bool {
+	host = strings.ToLower(strings.TrimSuffix(host, "."))
+	if host == "" || host == "localhost" || strings.HasSuffix(host, ".localhost") {
+		return false
+	}
+	if addr, err := netip.ParseAddr(host); err == nil {
+		return PushEndpointAddressAllowed(addr)
+	}
+	return true
+}
+
+// pushEndpointNonPublicPrefixes are the special-purpose ranges netip.Addr has
+// no predicate for.
+var pushEndpointNonPublicPrefixes = []netip.Prefix{
+	netip.MustParsePrefix("0.0.0.0/8"),     // "this network"
+	netip.MustParsePrefix("100.64.0.0/10"), // carrier-grade NAT
+	netip.MustParsePrefix("240.0.0.0/4"),   // reserved, and broadcast
+}
+
+// PushEndpointAddressAllowed reports whether a push delivery may connect to
+// addr. A browser chooses its own endpoint, so deliveries must not be steerable
+// at this host or its network: loopback, private, unique-local, link-local,
+// carrier-grade NAT, unspecified, multicast and reserved addresses are refused.
+func PushEndpointAddressAllowed(addr netip.Addr) bool {
+	addr = addr.Unmap()
+	if !addr.IsValid() || addr.Zone() != "" || addr.IsUnspecified() || addr.IsLoopback() ||
+		addr.IsPrivate() || addr.IsLinkLocalUnicast() || addr.IsMulticast() {
+		return false
+	}
+	for _, prefix := range pushEndpointNonPublicPrefixes {
+		if prefix.Contains(addr) {
+			return false
+		}
+	}
+	return true
 }
 
 func (s *Store) PushSubscriptionActive(ctx context.Context, userID uuid.UUID, endpoint string) (bool, error) {
@@ -302,6 +346,77 @@ func (s *Store) DisablePushSubscription(ctx context.Context, userID uuid.UUID, e
 		`, subscriptionID)
 		return err
 	})
+}
+
+// disableUserPushSubscriptions disables every browser push subscription of a
+// user and suppresses whatever was still queued for them. It runs when web
+// sessions end. An iOS device keeps its pushes: the app signs in with its own
+// token, which ending web sessions leaves alone, as it does every API token.
+func disableUserPushSubscriptions(ctx context.Context, tx pgx.Tx, userID uuid.UUID) error {
+	if _, err := tx.Exec(ctx, `
+		UPDATE push_subscriptions
+		SET disabled_at = now(), updated_at = now()
+		WHERE user_id = $1 AND kind = 'web' AND disabled_at IS NULL
+	`, userID); err != nil {
+		return err
+	}
+	_, err := tx.Exec(ctx, `
+		UPDATE push_notification_deliveries d
+		SET suppressed_at = now(), locked_at = NULL, last_error = 'browser subscription disabled'
+		FROM push_subscriptions s
+		WHERE s.id = d.subscription_id AND s.user_id = $1 AND s.kind = 'web'
+		  AND d.delivered_at IS NULL AND d.suppressed_at IS NULL AND d.failed_at IS NULL
+	`, userID)
+	return err
+}
+
+// ExpirePushNotificationEvents closes, in one statement, every queued event
+// older than maxAge and reports how many it closed. The trigger queues events
+// whether or not push is configured, so turning push on can find months of
+// them, and expiring those a claimed batch at a time would hold new
+// notifications up behind them.
+func (s *Store) ExpirePushNotificationEvents(ctx context.Context, maxAge time.Duration) (int64, error) {
+	if maxAge <= 0 {
+		return 0, ErrConflict
+	}
+	tag, err := s.db.Exec(ctx, `
+		UPDATE push_notification_events
+		SET processed_at = now(), locked_at = NULL, last_error = 'event expired before delivery'
+		WHERE processed_at IS NULL AND failed_at IS NULL
+		  AND created_at < now() - make_interval(secs => $1)
+	`, maxAge.Seconds())
+	if err != nil {
+		return 0, err
+	}
+	return tag.RowsAffected(), nil
+}
+
+// PrunePushNotifications deletes finished events and deliveries queued more
+// than retention ago, and reports how many rows it deleted. Rows still waiting
+// or being retried are kept however old they are.
+func (s *Store) PrunePushNotifications(ctx context.Context, retention time.Duration) (int64, error) {
+	if retention <= 0 {
+		return 0, ErrConflict
+	}
+	var deleted int64
+	err := s.db.QueryRow(ctx, `
+		WITH events AS (
+			DELETE FROM push_notification_events
+			WHERE (processed_at IS NOT NULL OR failed_at IS NOT NULL)
+			  AND created_at < now() - make_interval(secs => $1)
+			RETURNING 1
+		), deliveries AS (
+			DELETE FROM push_notification_deliveries
+			WHERE (delivered_at IS NOT NULL OR suppressed_at IS NOT NULL OR failed_at IS NOT NULL)
+			  AND created_at < now() - make_interval(secs => $1)
+			RETURNING 1
+		)
+		SELECT (SELECT count(*) FROM events) + (SELECT count(*) FROM deliveries)
+	`, retention.Seconds()).Scan(&deleted)
+	if err != nil {
+		return 0, err
+	}
+	return deleted, nil
 }
 
 func (s *Store) ClaimPushNotificationEvents(ctx context.Context, limit int, leaseTimeout time.Duration) ([]PushNotificationEvent, error) {

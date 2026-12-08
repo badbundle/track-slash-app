@@ -10,6 +10,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/jackc/pgx/v5"
 )
 
 const (
@@ -32,6 +34,7 @@ type Config struct {
 	WebPush              WebPushConfig
 	APNs                 APNsConfig
 	GitHub               GitHubConfig
+	Email                EmailConfig
 }
 
 type DatabaseConfig struct {
@@ -108,8 +111,12 @@ func Load() (Config, error) {
 	if err != nil {
 		return Config{}, err
 	}
+	email, err := loadEmailConfig(publicOrigin)
+	if err != nil {
+		return Config{}, err
+	}
 	cfg := Config{
-		Port:                 envOr("PORT", "8080"),
+		Port:                 LoadPort(),
 		DatabaseURL:          db.DatabaseURL,
 		CORSAllowedOrigins:   parseList(os.Getenv("CORS_ALLOWED_ORIGINS")),
 		PublicOrigin:         publicOrigin,
@@ -122,6 +129,7 @@ func Load() (Config, error) {
 		WebPush:              webPush,
 		APNs:                 apns,
 		GitHub:               github,
+		Email:                email,
 	}
 	return cfg, nil
 }
@@ -197,6 +205,28 @@ func LoadDatabase() (DatabaseConfig, error) {
 		return cfg, errors.New("DATABASE_URL is required")
 	}
 	return cfg, nil
+}
+
+// LoadPort returns the port the HTTP server listens on.
+func LoadPort() string {
+	return envOr("PORT", "8080")
+}
+
+// DirectConnConfig parses databaseURL for a single connection made outside
+// the pgxpool, such as the realtime listener's or the migrator's. It drops
+// pgxpool's pool_* settings, which size the pool, because pgx would otherwise
+// send them to Postgres as runtime parameters and Postgres rejects them.
+func DirectConnConfig(databaseURL string) (*pgx.ConnConfig, error) {
+	connConfig, err := pgx.ParseConfig(databaseURL)
+	if err != nil {
+		return nil, err
+	}
+	for name := range connConfig.RuntimeParams {
+		if strings.HasPrefix(name, "pool_") {
+			delete(connConfig.RuntimeParams, name)
+		}
+	}
+	return connConfig, nil
 }
 
 func envOr(key, fallback string) string {

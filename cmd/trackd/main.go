@@ -2,7 +2,6 @@ package main
 
 import (
 	"context"
-	"database/sql"
 	"errors"
 	"flag"
 	"fmt"
@@ -17,7 +16,7 @@ import (
 
 	webpush "github.com/SherClockHolmes/webpush-go"
 	"github.com/jackc/pgx/v5/pgxpool"
-	_ "github.com/jackc/pgx/v5/stdlib"
+	"github.com/jackc/pgx/v5/stdlib"
 
 	"github.com/bradleymackey/track-slash/internal/config"
 	"github.com/bradleymackey/track-slash/internal/githubintegration"
@@ -36,9 +35,16 @@ func main() {
 	adminEmail := flag.String("email", "", "email for -create-admin-token")
 	adminName := flag.String("name", "", "name for -create-admin-token")
 	adminTokenName := flag.String("token-name", "bootstrap", "token name for -create-admin-token")
-	promoteExisting := flag.Bool("promote-existing", false, "with -create-admin-token, make the existing non-admin account that holds -email an admin (emails are not verified, so check who holds it first)")
+	promoteExisting := flag.Bool("promote-existing", false, "with -create-admin-token, make the existing non-admin account that holds -email an admin (the email may not be verified, so check who holds it first)")
 	generateVAPIDKeys := flag.Bool("generate-vapid-keys", false, "generate a Web Push VAPID key pair and exit")
+	healthcheck := flag.Bool("healthcheck", false, "check the health of the server listening on PORT, exit 0 if healthy and 1 otherwise")
 	flag.Parse()
+	if *healthcheck {
+		if err := checkHealth("http://127.0.0.1:" + config.LoadPort()); err != nil {
+			log.Fatalf("healthcheck: %v", err)
+		}
+		return
+	}
 	if *generateVAPIDKeys {
 		privateKey, publicKey, err := webpush.GenerateVAPIDKeys()
 		if err != nil {
@@ -93,6 +99,10 @@ func main() {
 		return
 	}
 
+	if cfg.PublicOrigin == "" {
+		log.Println("warning: TRACK_SLASH_PUBLIC_ORIGIN is unset; behind a TLS-terminating proxy, cookies are set without Secure and UI changes sent through htmx fail the CSRF origin check. Set it outside local development.")
+	}
+
 	hub := realtime.NewHub()
 	listener := realtime.NewListener(cfg.DatabaseURL, hub)
 	go listener.Run(ctx)
@@ -138,6 +148,10 @@ func main() {
 		githubWorker := githubintegration.NewWorker(st, githubService, githubintegration.WorkerOptions{})
 		go githubWorker.Run(ctx)
 	}
+	emailMailer, err := newMailer(cfg.Email)
+	if err != nil {
+		log.Fatalf("email: %v", err)
+	}
 
 	srv := server.NewWithOptions(st, hub, server.Options{
 		CORSAllowedOrigins:   cfg.CORSAllowedOrigins,
@@ -150,6 +164,7 @@ func main() {
 		WebPushPublicKey:     cfg.WebPush.PublicKey,
 		APNsEnabled:          cfg.APNs.Enabled,
 		GitHubIntegration:    githubService,
+		Mailer:               emailMailer,
 	})
 
 	httpSrv := &http.Server{
@@ -179,6 +194,10 @@ func main() {
 	if err := httpSrv.Shutdown(shutdownCtx); err != nil {
 		log.Printf("shutdown: %v", err)
 	}
+	// Let emails still being sent after their responses finish.
+	if err := srv.WaitBackground(shutdownCtx); err != nil {
+		log.Printf("shutdown: background work: %v", err)
+	}
 	log.Println("bye")
 }
 
@@ -196,9 +215,12 @@ func createAdminToken(ctx context.Context, st *store.Store, email, name, tokenNa
 		return errors.New("-token-name is required with -create-admin-token")
 	}
 	u, err := st.CreateOrUpdateAdminUser(ctx, email, name)
+	if errors.Is(err, store.ErrEmailBelongsToDeletedUser) {
+		return fmt.Errorf("%w; rerun with a different -email to create a new admin", err)
+	}
 	if errors.Is(err, store.ErrEmailBelongsToNonAdmin) {
 		if !promoteExisting {
-			return fmt.Errorf("%w; emails are not verified, so check who holds it, then rerun with -promote-existing to make that account an admin", err)
+			return fmt.Errorf("%w; the email may not be verified, so check who holds it, then rerun with -promote-existing to make that account an admin", err)
 		}
 		u, err = st.PromoteUserToAdminByEmail(ctx, email)
 	}
@@ -265,10 +287,11 @@ func newObjectStorage(ctx context.Context, cfg config.StorageConfig) (*objectsto
 }
 
 func applyMigrations(dbURL string) error {
-	db, err := sql.Open("pgx", dbURL)
+	connConfig, err := config.DirectConnConfig(dbURL)
 	if err != nil {
 		return err
 	}
+	db := stdlib.OpenDB(*connConfig)
 	defer db.Close()
 	return migrations.Up(db)
 }

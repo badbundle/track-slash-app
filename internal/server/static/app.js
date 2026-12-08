@@ -587,10 +587,12 @@
     }
     return "";
   };
+  // The endpoint is a capability URL, so it goes in a header: a query string
+  // would leave it in access logs.
   const serverPushSubscriptionActive = async (endpoint) => {
-    const res = await fetch(`/settings/push/subscription?endpoint=${encodeURIComponent(endpoint)}`, {
+    const res = await fetch("/settings/push/subscription", {
       credentials: "same-origin",
-      headers: { "Accept": "application/json" },
+      headers: { "Accept": "application/json", "X-Push-Endpoint": endpoint },
     });
     if (!res.ok) throw new Error("Unable to check this browser subscription.");
     const body = await res.json();
@@ -661,6 +663,29 @@
     if (serverError) throw serverError;
     setPushStatus(panel, "Browser notifications disabled.");
     await syncPushNotifications(panel);
+  };
+  // Signing out names this browser's push subscription so the server disables
+  // it, and unsubscribes it here as well. Neither may hold the sign-out up: past
+  // the timeout the form goes as it is, and the response's Clear-Site-Data
+  // removes the service worker and its subscription anyway.
+  const signOutWithPushEndpoint = (form) => {
+    const forgetSubscription = async () => {
+      if (browserPushSupportError()) return;
+      const registration = await navigator.serviceWorker.getRegistration("/");
+      const subscription = registration && await registration.pushManager.getSubscription();
+      if (!subscription) return;
+      let input = form.querySelector('input[name="push_endpoint"]');
+      if (!input) {
+        input = document.createElement("input");
+        input.type = "hidden";
+        input.name = "push_endpoint";
+        form.appendChild(input);
+      }
+      input.value = subscription.endpoint;
+      await subscription.unsubscribe();
+    };
+    const timeout = new Promise((resolve) => window.setTimeout(resolve, 2000));
+    Promise.race([forgetSubscription(), timeout]).catch(() => {}).finally(() => form.submit());
   };
   const createPasskeyReauthToken = async (panel) => {
     assertPasskeysSupported();
@@ -1088,6 +1113,39 @@
     if (csrfToken) event.detail.headers["X-CSRF-Token"] = csrfToken;
   });
   document.body.addEventListener("submit", (event) => ensureCSRFFormToken(event.target), true);
+  document.body.addEventListener("submit", (event) => {
+    if (!(event.target instanceof HTMLFormElement) || !event.target.matches("[data-sign-out]")) return;
+    event.preventDefault();
+    signOutWithPushEndpoint(event.target);
+  });
+  // Changing or removing the account email asks for the password or a passkey
+  // first, as passkey changes do, then posts the form with the one-use token.
+  const setEmailStatus = (panel, message) => {
+    const status = panel && panel.querySelector("[data-email-status]");
+    if (!status) return;
+    status.textContent = message || "";
+    status.classList.toggle("hidden", !message);
+    ["border-rose-200", "bg-rose-50", "text-rose-700", "dark:border-rose-900", "dark:bg-rose-950/40", "dark:text-rose-200"]
+      .forEach((name) => status.classList.toggle(name, !!message));
+  };
+  document.body.addEventListener("submit", (event) => {
+    const form = event.target;
+    if (!(form instanceof HTMLFormElement) || !form.matches("[data-email-change-form]")) return;
+    const panel = form.closest("[data-email-panel]");
+    const tokenInput = form.querySelector("[data-email-reauth-token]");
+    if (!panel || !tokenInput || tokenInput.value) return;
+    event.preventDefault();
+    setEmailStatus(panel, "");
+    getPasskeyReauthToken(panel).then((token) => {
+      delete panel.dataset.reauthToken;
+      tokenInput.value = token;
+      ensureCSRFFormToken(form);
+      form.submit();
+    }).catch((err) => {
+      if (err && err.passkeyCanceled) return;
+      setEmailStatus(panel, err && err.message ? err.message : "Couldn't confirm it's you.");
+    });
+  });
   // Requests that swap #main are page navigations; while any is in flight the
   // brand progress bar shows. Counting the requests themselves keeps a fast
   // second click from clearing the bar while the first request still runs.

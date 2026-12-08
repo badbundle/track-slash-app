@@ -6,8 +6,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/go-chi/chi/v5/middleware"
-
 	"github.com/bradleymackey/track-slash/internal/model"
 )
 
@@ -67,38 +65,14 @@ func TestFormAttachmentKind(t *testing.T) {
 
 func TestRequestLogLeavesOutUploadKeys(t *testing.T) {
 	t.Parallel()
-	for target, want := range map[string]string{
-		"/api/v1/form-uploads/SECRETKEY":      "/api/v1/form-uploads/[upload-key]",
-		"/api/v1/form-uploads/SECRETKEY?x=1":  "/api/v1/form-uploads/[upload-key]?x=1",
-		"/api/v1/form-waits/SECRETKEY?wait=5": "/api/v1/form-waits/[wait-key]?wait=5",
-		"/api/v1/form-files/SECRETKEY":        "/api/v1/form-files/[file-key]",
-		"/api/v1/form-files/SECRETKEY?x=1":    "/api/v1/form-files/[file-key]?x=1",
-	} {
-		got, secret := redactedSecretRouteURI(httptest.NewRequest(http.MethodPost, target, nil))
-		if !secret || got != want {
-			t.Fatalf("%s: redacted = %q, secret = %v, want %q", target, got, secret, want)
-		}
-	}
-	if got, secret := redactedSecretRouteURI(httptest.NewRequest(http.MethodGet, "/api/v1/acme/projects/APP/forms/upload-urls", nil)); secret || got != "" {
-		t.Fatalf("an ordinary route was taken for a secret one: %q", got)
-	}
-
-	// The handler still gets the real request, with the log entry in its context.
-	for _, target := range []string{"/api/v1/form-uploads/SECRETKEY?x=1", "/api/v1/form-uploads/SECRETKEY"} {
-		var seen *http.Request
-		handler := logRequests(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			seen = r
-			w.WriteHeader(http.StatusNoContent)
-		}))
-		recorder := httptest.NewRecorder()
-		handler.ServeHTTP(recorder, httptest.NewRequest(http.MethodPost, target, nil))
-		if recorder.Code != http.StatusNoContent || seen == nil || seen.URL.RequestURI() != target || seen.RequestURI != target {
-			t.Fatalf("%s: code = %d, handler saw %+v", target, recorder.Code, seen)
-		}
-		if middleware.GetLogEntry(seen) == nil {
-			t.Fatalf("%s: handler's request has no log entry", target)
-		}
-	}
+	requireAccessLogHidesKeys(t, http.MethodPost, map[string]string{
+		"/api/v1/form-uploads/SECRETKEY":              "/api/v1/form-uploads/[upload-key]",
+		"/api/v1/form-uploads/SECRETKEY?x=1":          "/api/v1/form-uploads/[upload-key]",
+		"/api/v1/form-waits/SECRETKEY?wait=5":         "/api/v1/form-waits/[wait-key]",
+		"/api/v1/form-files/SECRETKEY":                "/api/v1/form-files/[file-key]",
+		"/api/v1/form-files/SECRETKEY?x=1":            "/api/v1/form-files/[file-key]",
+		"/api/v1/acme/projects/APP/forms/upload-urls": "/api/v1/acme/projects/APP/forms/upload-urls",
+	})
 }
 
 func TestUploadURLsGetTheUploadDeadline(t *testing.T) {

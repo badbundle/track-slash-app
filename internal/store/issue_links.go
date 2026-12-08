@@ -50,12 +50,21 @@ func (s *Store) CreateIssueLink(ctx context.Context, p CreateIssueLinkParams) (m
 			sourceStatus  model.Status
 			number        int
 		)
+		// The project goes before either issue, as it does when completing
+		// one, which closing the source as a duplicate does.
+		lock := lockIssueProject
+		if p.LinkType == model.LinkTypeDuplicates {
+			lock = lockIssueCompletion
+		}
+		if err := lock(ctx, tx, p.SourceID); err != nil {
+			return err
+		}
 		err := tx.QueryRow(ctx, `
 			SELECT i.project_id, i.status, pr.next_issue_link_number
 			FROM issues i
 			JOIN projects pr ON pr.id = i.project_id
 			WHERE i.id = $1 AND i.deleted_at IS NULL AND pr.deleted_at IS NULL
-			FOR UPDATE OF i, pr
+			FOR UPDATE OF i
 		`, p.SourceID).Scan(&sourceProject, &sourceStatus, &number)
 		if err != nil {
 			if isNoRows(err) {
@@ -198,6 +207,13 @@ func (s *Store) UpdateIssueLink(ctx context.Context, id uuid.UUID, p UpdateIssue
 			sourceProject uuid.UUID
 			sourceStatus  model.Status
 		)
+		// Closing the source as a duplicate completes it, which takes the
+		// project and its parent before the issue.
+		if p.LinkType == model.LinkTypeDuplicates {
+			if err := lockIssueCompletion(ctx, tx, p.SourceID); err != nil {
+				return err
+			}
+		}
 		if err := tx.QueryRow(ctx, `
 			SELECT i.project_id, i.status
 			FROM issues i
@@ -234,11 +250,12 @@ func (s *Store) UpdateIssueLink(ctx context.Context, id uuid.UUID, p UpdateIssue
 		if err != nil {
 			return err
 		}
-		beforeSourceIssue, err := getIssueForChangelog(ctx, tx, before.SourceID, false)
+		// The link may still point at an issue deleted since it was made.
+		beforeSourceIssue, err := getIssueForChangelog(ctx, tx, before.SourceID, true)
 		if err != nil {
 			return err
 		}
-		beforeTargetIssue, err := getIssueForChangelog(ctx, tx, before.TargetID, false)
+		beforeTargetIssue, err := getIssueForChangelog(ctx, tx, before.TargetID, true)
 		if err != nil {
 			return err
 		}
@@ -454,7 +471,8 @@ func (s *Store) DeleteIssueLink(ctx context.Context, id uuid.UUID) error {
 			}
 			return err
 		}
-		sourceIssue, err := getIssueForChangelog(ctx, tx, before.SourceID, false)
+		// The source may have been deleted since the link was made.
+		sourceIssue, err := getIssueForChangelog(ctx, tx, before.SourceID, true)
 		if err != nil {
 			return err
 		}

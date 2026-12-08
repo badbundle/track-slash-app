@@ -105,7 +105,7 @@ Project readers can fetch the current project image. Project writers can replace
 - `GET /api/v1/{owner}/projects/{key}/image/content`.
 - `GET /api/v1/{owner}/projects/{key}/image/thumbnail/content`.
 
-Downloads stream backend bytes and set `Content-Type`, `Content-Length`, `ETag` from SHA-256, and `Content-Disposition` with the stored filename.
+Downloads stream backend bytes and set `Content-Type`, `Content-Length`, `ETag` from SHA-256, `Content-Disposition` with the stored filename, and `Cache-Control: private, no-store`. They have no overall request deadline; one stops only when a backend read or a write to the client makes no progress for 30 seconds.
 
 Signed-in users can use profile image routes:
 
@@ -118,7 +118,9 @@ Any authenticated user may read any live user's profile image content. Profile i
 
 ## Write And Delete Flow
 
-Uploads write bytes to the backend first, then insert metadata in Postgres. If the metadata insert fails, the server deletes the just-written backend object. When metadata exists but a later attachment-link transaction fails, cleanup soft-deletes the object, transactionally queues backend deletion, and also attempts immediate removal.
+Uploads write bytes to the backend first, then insert metadata in Postgres. If the metadata insert fails, the server deletes the just-written backend object.
+
+A multipart upload keeps at most 1 MiB of its file in memory. The rest is spooled to a temp file in the system temp directory (`TMPDIR`, or `/tmp`), so that directory needs room for concurrent uploads of up to `TRACK_SLASH_STORAGE_MAX_UPLOAD_BYTES` each. The temp file is removed when the request ends. The S3 backend streams the file to the bucket with a known length rather than reading it into memory. When metadata exists but a later attachment-link transaction fails, cleanup soft-deletes the object, transactionally queues backend deletion, and also attempts immediate removal.
 
 Deletes soft-delete the Postgres row and enqueue storage_object_deletions work in the same transaction. This avoids live metadata pointing at missing bytes and preserves a retry path across request failures, process crashes, and restarts. HTTP and MCP delete responses describe the committed logical deletion; they do not fail merely because the immediate best-effort backend removal failed.
 
@@ -144,7 +146,7 @@ Profile image replacement writes the original and generated thumbnail to the bac
 
 Project image replacement follows the same lifecycle with project-owned metadata rows and transactional project pointers. Project image keys use `projects/{project_id}/images/{object_id}/{variant}`. Replacement and removal soft-delete and queue the previous pair transactionally.
 
-The server accepts decodable PNG, JPEG, GIF, WebP, and BMP profile and project-image uploads. SVG, AVIF, non-images, corrupt images, oversized files, and unreasonable dimensions are rejected before image metadata is linked. The generated thumbnail is a centered square `128x128` PNG; animated formats use the decoded first frame. User images render as circles; project images retain the square crop with a small corner radius.
+The server accepts decodable PNG, JPEG, GIF, WebP, and BMP profile and project-image uploads. SVG, AVIF, non-images, corrupt images, oversized files, and unreasonable dimensions are rejected before image metadata is linked. An image's header is read before its pixels: one over 8192 pixels a side, over 16 megapixels, or that would take more than 64 MiB to decode, such as a 16-bit image over about 8 megapixels, is rejected without being decoded. At most two uploaded images are decoded and resized at once; an upload that ends while waiting for its turn is answered `503`. The generated thumbnail is a centered square `128x128` PNG; animated formats use the decoded first frame. User images render as circles; project images retain the square crop with a small corner radius.
 
 ## Remote Backend Path
 

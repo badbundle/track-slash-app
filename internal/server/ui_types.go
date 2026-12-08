@@ -13,6 +13,12 @@ type uiLoginData struct {
 	Error     string
 	Next      string
 	CSRFToken string
+	// Notice confirms something done before signing in, such as a password
+	// reset. It opens the password form.
+	Notice string
+	// ForgotPassword links to the password reset form, which exists only
+	// while email is on.
+	ForgotPassword bool
 }
 
 type uiSignupData struct {
@@ -51,6 +57,7 @@ type uiShellData struct {
 	ProfilePanel      *uiProfilePanelData
 	LoginPanel        *uiLoginPanelData
 	NotificationPanel *uiNotificationPanelData
+	EmailConfirmPanel *uiEmailConfirmPanelData
 	ErrorPanel        *uiErrorPanelData
 }
 
@@ -925,6 +932,9 @@ type uiProfilePanelData struct {
 	// BackdropOOB adds the saved backdrop to an htmx response, which replaces
 	// only #main.
 	BackdropOOB bool
+	// Email is the Email card, set only while email is on. The address is then
+	// changed there, through a confirmed link, instead of in the profile form.
+	Email *uiEmailPanelData
 }
 
 // uiLoginPanelData backs the Login account page: passkeys and password. They

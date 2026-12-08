@@ -218,6 +218,10 @@ func (s *Store) CreateSubIssue(ctx context.Context, p CreateSubIssueParams) (mod
 			parentIssueID *uuid.UUID
 			parentPrivate bool
 		)
+		// The project goes first, as it does when completing the parent.
+		if err := lockIssueProject(ctx, tx, p.ParentIssueID); err != nil {
+			return err
+		}
 		err := tx.QueryRow(ctx, `
 			SELECT pr.next_issue_number, pr.key, u.username, i.project_id, i.parent_issue_id, i.private
 			FROM issues i
@@ -225,7 +229,7 @@ func (s *Store) CreateSubIssue(ctx context.Context, p CreateSubIssueParams) (mod
 			JOIN users u ON u.id = pr.owner_id
 			WHERE i.id = $1 AND i.deleted_at IS NULL AND pr.deleted_at IS NULL
 			  AND u.deleted_at IS NULL
-			FOR UPDATE OF i, pr
+			FOR UPDATE OF i
 		`, p.ParentIssueID).Scan(&number, &projectKey, &ownerUsername, &projectID, &parentIssueID, &parentPrivate)
 		if err != nil {
 			if isNoRows(err) {
@@ -791,6 +795,9 @@ type ListDeletedIssuesParams struct {
 	Limit     int
 }
 
+// ListDeletedIssues lists a project's deleted issues. A sub-issue is listed
+// only while its parent is live: one whose parent is deleted too comes back
+// when the parent is restored.
 func (s *Store) ListDeletedIssues(ctx context.Context, p ListDeletedIssuesParams) ([]model.Issue, bool, error) {
 	args := []any{p.ProjectID}
 	q := `
@@ -799,7 +806,9 @@ func (s *Store) ListDeletedIssues(ctx context.Context, p ListDeletedIssuesParams
 		FROM issues i
 		JOIN projects pr ON pr.id = i.project_id
 		JOIN users u ON u.id = pr.owner_id
-		WHERE i.project_id = $1 AND i.deleted_at IS NOT NULL AND i.parent_issue_id IS NULL
+		LEFT JOIN issues parent ON parent.id = i.parent_issue_id
+		WHERE i.project_id = $1 AND i.deleted_at IS NOT NULL
+		  AND (i.parent_issue_id IS NULL OR parent.deleted_at IS NULL)
 		  AND pr.deleted_at IS NULL AND u.deleted_at IS NULL
 	`
 	if p.Cursor != nil {
@@ -1073,6 +1082,11 @@ func (s *Store) UpdateIssue(ctx context.Context, id uuid.UUID, p UpdateIssuePara
 
 	var out model.Issue
 	err := pgx.BeginFunc(ctx, s.db, func(tx pgx.Tx) error {
+		if p.Status != nil && p.Status.CountsAsDone() {
+			if err := lockIssueCompletion(ctx, tx, id); err != nil {
+				return err
+			}
+		}
 		before, err := getIssueForChangelog(ctx, tx, id, false)
 		if err != nil {
 			if isNoRows(err) {
@@ -1395,6 +1409,9 @@ func (s *Store) RestoreIssue(ctx context.Context, id uuid.UUID) (model.Issue, er
 			}
 			return err
 		}
+		// An unfinished issue whose sprint was deleted or completed while it
+		// was gone comes back to the backlog, as it would have gone there or
+		// rolled over had it been live.
 		tag, err := tx.Exec(ctx, `
 			WITH target AS (
 				SELECT id, parent_issue_id
@@ -1410,8 +1427,16 @@ func (s *Store) RestoreIssue(ctx context.Context, id uuid.UUID) (model.Issue, er
 				FROM issues i
 				JOIN target t ON i.parent_issue_id = t.id
 			)
-			UPDATE issues SET deleted_at = NULL, updated_at = now()
-			WHERE id IN (SELECT id FROM restore_ids) AND deleted_at IS NOT NULL
+			UPDATE issues i
+			SET deleted_at = NULL, updated_at = now(),
+			    sprint_id = CASE
+			        WHEN i.status NOT IN ('done', 'closed') AND EXISTS (
+			            SELECT 1 FROM sprints s
+			            WHERE s.id = i.sprint_id AND (s.deleted_at IS NOT NULL OR s.status = 'completed')
+			        ) THEN NULL
+			        ELSE i.sprint_id
+			    END
+			WHERE i.id IN (SELECT id FROM restore_ids) AND i.deleted_at IS NOT NULL
 		`, id)
 		if err != nil {
 			// Defensive: restore has no expected FK/check mapping.

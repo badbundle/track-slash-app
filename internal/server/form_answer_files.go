@@ -111,7 +111,7 @@ func (s *Server) getFormFileWithKey(w http.ResponseWriter, r *http.Request) {
 		writeStoreError(w, err)
 		return
 	}
-	w.Header().Set("Cache-Control", "no-store")
+	// streamFormMediaContent sends it uncached, as every stored file is.
 	s.streamFormMediaContent(w, r, grant.Object)
 }
 
