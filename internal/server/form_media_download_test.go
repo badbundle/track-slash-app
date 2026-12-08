@@ -93,8 +93,8 @@ func TestFormMediaDownloadStopsWhenTheBackendStalls(t *testing.T) {
 		if recorder.Code != tc.code {
 			t.Fatalf("%s: code = %d, want %d", tc.name, recorder.Code, tc.code)
 		}
-		if tc.code == http.StatusOK && recorder.Body.Len() != 1024 {
-			t.Fatalf("%s: served %d bytes, want the 1024 before the stall", tc.name, recorder.Body.Len())
+		if tc.code == http.StatusOK && (recorder.Body.Len() != 1024 || recorder.Header().Get("Cache-Control") != "private, no-store") {
+			t.Fatalf("%s: served %d bytes with Cache-Control %q, want the 1024 before the stall, uncached", tc.name, recorder.Body.Len(), recorder.Header().Get("Cache-Control"))
 		}
 	}
 }
