@@ -101,7 +101,7 @@ func TestRequestDeadlineSkipsLongLivedConnectionsAndDownloads(t *testing.T) {
 		}
 		w.WriteHeader(http.StatusNoContent)
 	}))
-	for _, path := range []string{"/api/v1/ws", "/alice/projects/TRACK/attachments/object-1/content"} {
+	for _, path := range []string{"/api/v1/ws", "/alice/projects/TRACK/attachments/object-1/content", "/api/v1/form-files/KEY"} {
 		req := httptest.NewRequest(http.MethodGet, path, nil)
 		recorder := httptest.NewRecorder()
 		handler.ServeHTTP(recorder, req)

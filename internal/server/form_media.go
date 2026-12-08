@@ -374,12 +374,21 @@ func (s *Server) streamFormMediaContent(w http.ResponseWriter, r *http.Request, 
 	if !s.requireObjectStorage(w) {
 		return
 	}
-	body, err := s.objectStorage.Open(r.Context(), object.ObjectKey)
+	// Like every download, this has no request deadline (see
+	// isDownloadRequest): opening the object and each read from it must
+	// finish within the idle timeout, or idle cancels the backend's context,
+	// and each write must finish within it too.
+	ctx, cancel := context.WithCancel(r.Context())
+	defer cancel()
+	idle := time.AfterFunc(s.downloadIdleTimeout, cancel)
+	defer idle.Stop()
+	body, err := s.objectStorage.Open(ctx, object.ObjectKey)
 	if err != nil {
 		writeStorageError(w, err)
 		return
 	}
 	defer body.Close()
+	reader := idleReader{r: body, idle: idle, timeout: s.downloadIdleTimeout}
 
 	contentType, disposition := "application/octet-stream", "attachment"
 	if storageObjectSafeInlineImage(object) || formPlayableKind(object.ContentType) != "" {
@@ -389,9 +398,11 @@ func (s *Server) streamFormMediaContent(w http.ResponseWriter, r *http.Request, 
 	// ServeContent needs a seekable body. A backend that can't seek is read
 	// into memory first, and never more than the size recorded at upload,
 	// which the form media limit capped.
-	content, ok := body.(io.ReadSeeker)
-	if !ok {
-		data, err := io.ReadAll(io.LimitReader(body, object.ByteSize))
+	var content io.ReadSeeker
+	if seeker, ok := body.(io.Seeker); ok {
+		content = idleReadSeeker{idleReader: reader, s: seeker}
+	} else {
+		data, err := io.ReadAll(io.LimitReader(reader, object.ByteSize))
 		if err != nil {
 			writeStorageError(w, err)
 			return
@@ -400,6 +411,10 @@ func (s *Server) streamFormMediaContent(w http.ResponseWriter, r *http.Request, 
 	}
 	setStoredContentHeaders(w, object, contentType, disposition)
 	w.Header().Set("Accept-Ranges", "bytes")
+	controller := http.NewResponseController(w)
+	// The server sets no write timeout of its own, so a deadline left here
+	// would carry over to the next request on the connection.
+	defer func() { _ = controller.SetWriteDeadline(time.Time{}) }()
 	// No modification time: the ETag is the validator, a hash of the bytes.
-	http.ServeContent(w, r, object.Filename, time.Time{}, content)
+	http.ServeContent(deadlineWriter{ResponseWriter: w, controller: controller, timeout: s.downloadIdleTimeout}, r, object.Filename, time.Time{}, content)
 }
