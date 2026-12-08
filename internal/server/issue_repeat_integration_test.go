@@ -122,10 +122,15 @@ func TestIssueRepeatMCP(t *testing.T) {
 		return out
 	}
 
+	// The schedule starts ahead of today, so completing it early moves to the
+	// month after with nothing skipped, whenever the test runs.
+	now := time.Now().UTC()
+	startsOn := time.Date(now.Year(), now.Month()+2, 1, 0, 0, 0, 0, time.UTC)
+	first, second := startsOn.Format(model.DateLayout), startsOn.AddDate(0, 1, 0).Format(model.DateLayout)
 	created := decodeMCPField[model.Issue](t, mcpCall(t, e, session, "track_create_issue", with(project, map[string]any{
-		"title": "Pay rent", "repeat": "FREQ=MONTHLY;BYMONTHDAY=1", "repeat_starts_on": "2026-11-01",
+		"title": "Pay rent", "repeat": "FREQ=MONTHLY;BYMONTHDAY=1", "repeat_starts_on": first,
 	})), "issue")
-	if created.Repeat == nil || created.Repeat.TimeZone != "UTC" || created.Repeat.Occurrence.String() != "2026-11-01" {
+	if created.Repeat == nil || created.Repeat.TimeZone != "UTC" || created.Repeat.Occurrence.String() != first {
 		t.Fatalf("create repeat = %+v", created.Repeat)
 	}
 	requireMCPErrorCode(t, mcpCallExpectError(t, e, session, "track_create_issue", with(project, map[string]any{"title": "x", "repeat": "FREQ=SECONDLY"})), "validation_error")
@@ -143,7 +148,7 @@ func TestIssueRepeatMCP(t *testing.T) {
 	}
 	requireMCPErrorCode(t, mcpCallExpectError(t, e, session, "track_update_issue", with(issue, map[string]any{"repeat": "daily", "repeat_time_zone": "Nowhere/Land"})), "validation_error")
 	done := decodeMCPField[model.Issue](t, mcpCall(t, e, session, "track_update_issue", with(issue, map[string]any{"status": "done"})), "issue")
-	if done.Repeat == nil || done.Repeat.Next == nil || done.Repeat.Next.Occurrence.String() != "2026-12-01" {
+	if done.Repeat == nil || done.Repeat.Next == nil || done.Repeat.Next.Occurrence.String() != second {
 		t.Fatalf("complete = %+v", done.Repeat)
 	}
 	next := map[string]any{"owner": e.ownerUsername, "issue": done.Repeat.Next.Identifier}
