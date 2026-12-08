@@ -59,8 +59,8 @@ source of a user's rights in a project.
   the project is refused as on any of its routes. Creating a form, picking one
   up and cancelling one need write access. Only the form's assignee saves its
   answers, attaches or removes a file of an answer, submits it or reopens it,
-  on the page, over REST and through MCP (`track_answer_form`,
-  `track_reopen_form`). The assignee must be a member; a
+  on the page and over REST. Through MCP the assignee's agent can do one
+  thing: answer and submit in a single step (`track_answer_form`). The assignee must be a member; a
   read-only member can be asked, because answering their own form is not a
   project write. The Inbox (`/inbox`, `GET /api/v1/me/inbox`, `track_list_inbox`)
   lists only the forms addressed to the caller, and only those in live projects
@@ -151,13 +151,19 @@ source of a user's rights in a project.
   `web` and `api` are the person's own session or API token: on REST a
   connector (OAuth) token cannot save answers, attach or remove an answer's
   file, submit or reopen a form, even for its own user. `mcp` is an agent
-  answering for the assignee through `track_answer_form` and
-  `track_reopen_form`, which take any token of the assignee's, a connector's
-  included. So an agent can answer a form addressed to the account it acts
-  for, and whoever reads the answers can tell it did: `submitted_via` on REST
-  and MCP, and a line on the form's page. Attaching a file is answering, and
-  it stays with the person: MCP has no tool that attaches or removes an
-  answer's file. See [OAUTH.md](OAUTH.md).
+  answering for the assignee through `track_answer_form`, which takes any
+  token of the assignee's, a connector's included. That tool saves the answers
+  and submits the form in one transaction (`AnswerAndSubmitForm`), or changes
+  nothing, and MCP has no tool that saves answers without submitting, reopens
+  a form, or attaches or removes an answer's file. So an open form never
+  holds answers an agent wrote, and a form marked `web` or `api` holds what
+  the person submitted themselves. Whoever reads the answers can tell when an
+  agent gave them: `submitted_via` on REST and MCP, a line on the form's page
+  and in its copied answers. A person who reopens a form an agent answered
+  and submits it again makes the answers theirs: the form's page says an
+  agent answered, beside `Edit answers`. Migration `0069` refuses to roll back
+  while a form marked `mcp` exists, rather than relabel it. See
+  [OAUTH.md](OAUTH.md).
 - **A wait is bounded.** A wait URL and `track_get_form` hold a request for 50
   seconds at most, read the form again every 2 seconds and keep no database
   connection in between. At most 4 requests wait on one form and 256 in all;
@@ -217,7 +223,8 @@ These are known and left as they are. Change one only with that in mind.
   Nothing stops it but the tool's description, which says to answer only a
   form meant for an agent or one its assignee asked it to answer. The form is
   marked `mcp`, so the person, and any agent reading the answers, can see the
-  person did not give them.
+  person did not give them. The iOS app does not show the mark yet
+  (TRACK-164).
 - **A form's origin link is its creator's word.** `origin_url` must be an
   `https` link with no credentials in it, but nothing checks where it leads.
   Only members with write access create forms, and only members see them.

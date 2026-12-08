@@ -103,12 +103,15 @@ for a decision, usually from a person, so an answer has to say where it came
 from. `answerableFormFromRoute` refuses a token whose kind is `oauth` on the
 REST routes that save a form's answers, attach or remove an answer's file,
 submit it and reopen it, even when the connector acts for the form's assignee.
-A connector that acts for the assignee answers through the MCP tools
-`track_answer_form` and `track_reopen_form` instead, and a form submitted there
-records `submitted_via: "mcp"`. A form marked `web` or `api` was therefore
-answered with the person's own session or API token. Attaching a file is
-answering, and MCP has no tool for it. A connector can also create a form, read
-its answers and mark it picked up. It can also make a download URL
+A connector that acts for the assignee answers through the MCP tool
+`track_answer_form` instead. It saves the answers and submits the form in one
+step, or changes nothing, and the form records `submitted_via: "mcp"`. MCP has
+no tool that saves answers without submitting, reopens a form, or attaches a
+file to an answer. So a connector never leaves its answers on an open form for
+the person to submit as their own, and a form marked `web` or `api` was
+submitted with the person's own session or API token. A connector can also
+create a form, read its answers and mark it picked up. It can also make a
+download URL
 (`track_create_form_file_url`) for a file of a form, the person's answer files
 included, because reading is allowed. Creating one gives it the form's wait
 URL, which tells it when the person has answered and shows only the form's

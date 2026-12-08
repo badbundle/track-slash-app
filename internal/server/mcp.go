@@ -616,7 +616,6 @@ func (s *Server) newMCPServer() *mcp.Server {
 	addMCPTool(srv, "track_list_forms", "List a project's forms, newest first, without their questions. Filter by statuses (open, submitted, acknowledged, cancelled), by issue, or by assignee_id. Forms are for project members only.", readOnly, s.mcpListForms)
 	addMCPTool(srv, "track_list_inbox", "List the forms addressed to you across your projects: state todo (open, longest-waiting first, the default) or done (submitted, picked up or cancelled, most recently changed first).", readOnly, s.mcpListInbox)
 	addMCPTool(srv, "track_answer_form", mcpAnswerFormDescription, write, s.mcpAnswerForm)
-	addMCPTool(srv, "track_reopen_form", "Reopen a submitted form addressed to you, so its answers can change with track_answer_form. Its answers are kept. A form that was picked up or cancelled can't be reopened.", write, s.mcpReopenForm)
 	addMCPTool(srv, "track_acknowledge_form", "Mark a submitted form picked up, once its answers have been read and used. Its answers can no longer change after that.", write, s.mcpAcknowledgeForm)
 	addMCPTool(srv, "track_cancel_form", "Withdraw a form that is open or submitted and not yet picked up, for example when its questions no longer need an answer. A form's questions can't be edited: to change them, cancel it and create another.", write, s.mcpCancelForm)
 

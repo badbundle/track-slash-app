@@ -10,10 +10,17 @@ ALTER TABLE forms
 -- +goose StatementEnd
 
 -- +goose Down
--- A form answered through MCP was still submitted outside the browser, so it
--- reads as 'api' once 'mcp' is no longer a value.
+-- 'web' and 'api' say the person submitted the form themselves, so a form an
+-- agent answered can't be rewritten to either. The rollback stops while such
+-- a form exists: delete those forms, or decide by hand what each should say.
 -- +goose StatementBegin
-UPDATE forms SET submitted_via = 'api' WHERE submitted_via = 'mcp';
+DO $$
+BEGIN
+    IF EXISTS (SELECT 1 FROM forms WHERE submitted_via = 'mcp') THEN
+        RAISE EXCEPTION 'forms submitted through MCP exist: remove them before rolling back 0069';
+    END IF;
+END
+$$;
 -- +goose StatementEnd
 
 -- +goose StatementBegin

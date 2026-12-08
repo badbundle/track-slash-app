@@ -40,20 +40,20 @@ const mcpCreateFormFileURLDescription = "Get a short-lived URL for one file of a
 
 // mcpAnswerFormDescription says who may answer and what the answer is marked
 // as, because a form usually asks a person for a decision that is theirs.
-const mcpAnswerFormDescription = "Answer a form addressed to you: the account this connection acts for is the form's assignee. " +
+const mcpAnswerFormDescription = "Answer and submit, in one step, a form addressed to you: the account this connection acts for is the form's assignee. " +
 	"Answer only when the form is meant for an agent, or when its assignee asked you to answer for them: a form usually asks a person for a decision that is theirs. " +
 	"Find the forms waiting on you with track_list_inbox, and read the questions with track_get_form and include_definition, which gives each question's id and its options' ids. " +
 	"answers maps a question id to its answer: selected with option ids for a choice question (other stands for the Other option, with its text in other), checked for a confirm question, text for a text question, and an optional note on any of them. " +
-	"A question you leave out keeps its answer, which starts as the suggested one. comment sets the form's closing note. " +
-	"Set submit to submit the form once every required question has an answer. The answers are saved even when the submit is refused, and the error names the questions still missing. " +
-	"A form submitted here records submitted_via mcp, so whoever reads it can tell an agent answered. " +
+	"A question you leave out keeps its answer, which starts as the suggested one, so a call with no answers accepts every suggestion. comment sets the form's closing note. " +
+	"Every required question must end up answered: if one is not, nothing is saved and the error names the questions still missing. " +
+	"The form is submitted and records submitted_via mcp, so whoever reads it can tell an agent answered. " +
+	"There is no way to save answers here without submitting, or to reopen a form: an open form never holds answers an agent wrote for a person to submit as their own. The form must be open; its assignee reopens a submitted one on its page. " +
 	"A file question can't be answered here: files are attached in the browser."
 
 type mcpAnswerFormInput struct {
 	mcpFormInput
 	Answers model.FormAnswers `json:"answers,omitempty" jsonschema:"answers by question id; a question left out keeps its current answer"`
 	Comment *string           `json:"comment,omitempty" jsonschema:"the form's closing note, replacing the one already there"`
-	Submit  bool              `json:"submit,omitempty" jsonschema:"submit the form after saving; every required question must have an answer"`
 }
 
 type mcpFormFileURLInput struct {
@@ -196,9 +196,10 @@ var errMCPFormNotAssignee = mcpAppError{Code: "forbidden", Message: "only the fo
 
 // mcpAnswerableForm resolves a form for the one account that may answer it:
 // its assignee. Any token of theirs will do, a connector's included, because
-// what an agent answers through MCP is recorded as answered through MCP. REST
-// still refuses a connector (answerableFormFromRoute), so a form marked web
-// or api was answered with the person's own session or API token.
+// what an agent answers through MCP is submitted in the same step and
+// recorded as submitted through MCP. REST still refuses a connector
+// (answerableFormFromRoute), so a form marked web or api was submitted with
+// the person's own session or API token.
 func (s *Server) mcpAnswerableForm(ctx context.Context, auth authContext, input mcpFormInput) (model.Form, error) {
 	form, _, err := s.mcpForm(ctx, auth, input)
 	if err != nil {
@@ -432,48 +433,19 @@ func (s *Server) mcpAnswerForm(ctx context.Context, req *mcp.CallToolRequest, in
 	if err != nil {
 		return nil, err
 	}
-	save := len(input.Answers) > 0 || input.Comment != nil
-	if !save && !input.Submit {
-		return nil, validationError("give answers or a comment to save, or set submit")
-	}
-	if save {
-		form, err = s.store.SaveFormAnswers(ctx, store.SaveFormAnswersParams{
-			FormID:     form.ID,
-			AssigneeID: auth.User.ID,
-			Answers:    input.Answers,
-			Comment:    input.Comment,
-		})
-		if err != nil {
-			return nil, mcpFormError(err)
-		}
-	}
-	if input.Submit {
-		form, err = s.store.SubmitForm(ctx, store.SubmitFormParams{
-			FormID:     form.ID,
-			AssigneeID: auth.User.ID,
-			Via:        model.FormSubmitMCP,
-		})
-		if err != nil {
-			return nil, mcpFormError(err)
-		}
-	}
-	return s.mcpFormOutput(form, false), nil
-}
-
-func (s *Server) mcpReopenForm(ctx context.Context, req *mcp.CallToolRequest, input mcpFormInput) (mcpToolOutput, error) {
-	ctx, auth, err := s.mcpAuth(ctx, req)
+	// One store call saves and submits, so nothing an agent wrote is left on
+	// an open form for the person to submit as their own.
+	submitted, err := s.store.AnswerAndSubmitForm(ctx, store.AnswerAndSubmitFormParams{
+		FormID:     form.ID,
+		AssigneeID: auth.User.ID,
+		Answers:    input.Answers,
+		Comment:    input.Comment,
+		Via:        model.FormSubmitMCP,
+	})
 	if err != nil {
-		return nil, err
+		return nil, mcpFormError(err)
 	}
-	form, err := s.mcpAnswerableForm(ctx, auth, input)
-	if err != nil {
-		return nil, err
-	}
-	reopened, err := s.store.ReopenForm(ctx, form.ID, auth.User.ID)
-	if err != nil {
-		return nil, err
-	}
-	return s.mcpFormOutput(reopened, false), nil
+	return s.mcpFormOutput(submitted, false), nil
 }
 
 func (s *Server) mcpListInbox(ctx context.Context, req *mcp.CallToolRequest, input mcpListInboxInput) (mcpToolOutput, error) {

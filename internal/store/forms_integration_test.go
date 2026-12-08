@@ -369,6 +369,97 @@ func TestSaveFormAnswersMergesAndValidates(t *testing.T) {
 	}
 }
 
+// AnswerAndSubmitForm is all or nothing: the form ends up submitted with the
+// answers, or nothing about it changes.
+func TestAnswerAndSubmitForm(t *testing.T) {
+	t.Parallel()
+	env := newSprintsEnv(t)
+	owner := formsEnvOwner(t, env)
+	other := mustCreateUser(t, env, "forms-answer-submit-other@example.com")
+	if _, err := env.store.GrantProjectAccess(env.ctx, env.projectID, other.ID); err != nil {
+		t.Fatalf("GrantProjectAccess: %v", err)
+	}
+	form := mustCreateForm(t, env, owner, "Answer and submit")
+	comment, longComment := "Ship it.", strings.Repeat("x", model.FormMaxCommentLength+1)
+	ticked := model.FormAnswer{FormValue: model.FormValue{Checked: true}}
+	// Each refused call carries answers and a comment that would be saved if
+	// the call were not all or nothing.
+	params := func(mutate func(*store.AnswerAndSubmitFormParams)) store.AnswerAndSubmitFormParams {
+		p := store.AnswerAndSubmitFormParams{
+			FormID:     form.ID,
+			AssigneeID: owner,
+			Answers:    model.FormAnswers{"rotated": ticked, "notes": {FormValue: model.FormValue{Text: "Bug fixes."}}},
+			Comment:    &comment,
+			Via:        model.FormSubmitMCP,
+		}
+		mutate(&p)
+		return p
+	}
+	var formErr *model.FormError
+	var incomplete *model.FormIncompleteError
+	for _, tc := range []struct {
+		name   string
+		mutate func(*store.AnswerAndSubmitFormParams)
+		check  func(error) bool
+	}{
+		{"unknown surface", func(p *store.AnswerAndSubmitFormParams) { p.Via = "email" }, func(err error) bool { return errors.Is(err, store.ErrConflict) }},
+		{"unknown form", func(p *store.AnswerAndSubmitFormParams) { p.FormID = uuid.New() }, func(err error) bool { return errors.Is(err, store.ErrNotFound) }},
+		{"not the assignee", func(p *store.AnswerAndSubmitFormParams) { p.AssigneeID = other.ID }, func(err error) bool {
+			return errors.Is(err, store.ErrConflict) && strings.Contains(err.Error(), "only the form's assignee")
+		}},
+		{"unknown question", func(p *store.AnswerAndSubmitFormParams) { p.Answers["nope"] = ticked }, func(err error) bool { return errors.As(err, &formErr) }},
+		{"long comment", func(p *store.AnswerAndSubmitFormParams) { p.Comment = &longComment }, func(err error) bool { return errors.As(err, &formErr) }},
+		{"required question unanswered", func(p *store.AnswerAndSubmitFormParams) { delete(p.Answers, "rotated") }, func(err error) bool {
+			return errors.As(err, &incomplete) && reflect.DeepEqual(incomplete.QuestionIDs, []string{"rotated"})
+		}},
+	} {
+		if _, err := env.store.AnswerAndSubmitForm(env.ctx, params(tc.mutate)); err == nil || !tc.check(err) {
+			t.Fatalf("%s: err = %v", tc.name, err)
+		}
+		got, err := env.store.GetForm(env.ctx, form.ID)
+		if err != nil || got.Status != model.FormStatusOpen || got.Comment != "" || !reflect.DeepEqual(got.Answers, form.Answers) || !got.UpdatedAt.Equal(form.UpdatedAt) {
+			t.Fatalf("%s: form afterwards = %+v, %v, want it untouched", tc.name, got, err)
+		}
+	}
+
+	got, err := env.store.AnswerAndSubmitForm(env.ctx, params(func(*store.AnswerAndSubmitFormParams) {}))
+	if err != nil {
+		t.Fatalf("AnswerAndSubmitForm: %v", err)
+	}
+	if got.Status != model.FormStatusSubmitted || got.SubmittedAt == nil || got.SubmittedVia == nil || *got.SubmittedVia != model.FormSubmitMCP || got.Comment != comment {
+		t.Fatalf("submitted = %+v", got)
+	}
+	// The suggested answer the call left out is kept beside the new ones.
+	if !got.Answers["rotated"].Checked || got.Answers["notes"].Text != "Bug fixes." || !reflect.DeepEqual(got.Answers["channel"].Selected, []string{"testflight"}) {
+		t.Fatalf("submitted answers = %+v", got.Answers)
+	}
+	summaries := map[string]int{}
+	for _, entry := range formChangelog(t, env, true) {
+		summaries[entry.Summary]++
+	}
+	if len(summaries) != 2 || summaries["Asked form Answer and submit"] != 1 || summaries["Submitted form Answer and submit"] != 1 {
+		t.Fatalf("changelog = %v, want the form asked and submitted once each", summaries)
+	}
+
+	// Only an open form is answered: not one already submitted, and not a
+	// cancelled one. With nothing to change, an open form is submitted as it
+	// stands, once its required questions have answers.
+	if _, err := env.store.AnswerAndSubmitForm(env.ctx, params(func(*store.AnswerAndSubmitFormParams) {})); !errors.Is(err, store.ErrConflict) {
+		t.Fatalf("second answer err = %v, want ErrConflict", err)
+	}
+	cancelled := mustCreateForm(t, env, owner, "Dropped")
+	if _, err := env.store.CancelForm(env.ctx, cancelled.ID); err != nil {
+		t.Fatalf("CancelForm: %v", err)
+	}
+	if _, err := env.store.AnswerAndSubmitForm(env.ctx, params(func(p *store.AnswerAndSubmitFormParams) { p.FormID = cancelled.ID })); !errors.Is(err, store.ErrConflict) {
+		t.Fatalf("answering a cancelled form err = %v, want ErrConflict", err)
+	}
+	asItStands := mustTickRotated(t, env, mustCreateForm(t, env, owner, "As it stands"))
+	if got, err := env.store.AnswerAndSubmitForm(env.ctx, store.AnswerAndSubmitFormParams{FormID: asItStands.ID, AssigneeID: owner, Via: model.FormSubmitMCP}); err != nil || got.Status != model.FormStatusSubmitted || !got.Answers["rotated"].Checked {
+		t.Fatalf("submit as it stands = %+v, %v", got, err)
+	}
+}
+
 func TestFormLifecycle(t *testing.T) {
 	t.Parallel()
 	env := newSprintsEnv(t)

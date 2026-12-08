@@ -19,7 +19,8 @@ import (
 // Attaching or removing a file is answering, so it follows "A form says how
 // it was answered" in SECURITY_MODEL.md: only the form's assignee, only while
 // the form is open, and never a connected application. There is no MCP tool
-// for it, so an agent that answers a form through MCP attaches nothing.
+// for it, so an agent that answers a form through MCP attaches nothing, and
+// can't submit a form whose required file question has no file yet.
 // Answer files are form files: members read them through the form's content
 // routes and nowhere else.
 //
