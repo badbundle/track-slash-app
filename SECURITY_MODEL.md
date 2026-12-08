@@ -147,6 +147,11 @@ source of a user's rights in a project.
 - **Credentials are the account's own.** A connector (OAuth) token cannot read
   or change tokens, email, password, password login, passkeys, saved GitHub
   tokens, or site-admin account administration. See [OAUTH.md](OAUTH.md).
+- **A deleted account has no way back in.** Deleting a user revokes its API
+  tokens, sessions, connector grants and codes, password and passkeys in the
+  same transaction (`DeleteUser`), so none of them rests on the `deleted_at`
+  filter alone. `trackd -create-admin-token` refuses an email that belongs to a
+  deleted account rather than restoring it.
 - **A person answers a form.** A connector (OAuth) token can create a form,
   read it and mark it picked up, but it cannot save answers, attach or remove an
   answer's file, submit or reopen one, even for its own user, and MCP has no
@@ -158,9 +163,12 @@ source of a user's rights in a project.
   connection in between. At most 4 requests wait on one form and 256 in all;
   one more is refused with 429 (MCP `rate_limited`). A plain status check never
   waits, so it is never refused (`form_wait.go`).
-- **Guesses are budgeted.** Password sign-in, password changes, reauthentication
-  and OAuth client authentication share per-address and per-identifier failure
-  budgets (`auth_rate_limit.go`).
+- **Guesses are budgeted.** Password sign-in, password changes, reauthentication,
+  sign-up and OAuth client authentication have per-address and per-identifier
+  budgets (`auth_rate_limit.go`). Each purpose keys its identifier budgets
+  under its own prefix, so spending one never spends another, and sign-up is
+  budgeted by the normalized username. A successful passkey sign-in spends
+  nothing, since it cannot be a guess.
 - **Push deliveries reach only public addresses.** A browser names its own
   push endpoint, so saving one on `localhost` or a loopback, private,
   link-local, unique-local, carrier-grade NAT or unspecified address fails
