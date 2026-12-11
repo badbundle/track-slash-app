@@ -1088,6 +1088,26 @@ func TestConnectorTokenIsNotABrowserSession(t *testing.T) {
 	if len(clients) != 1 {
 		t.Fatalf("connector count = %d, want the original one only", len(clients))
 	}
+
+	// An error page does not render the user's signed-in shell for it either,
+	// though the user's own session does get that shell.
+	for _, tt := range []struct {
+		name, token string
+		signedIn    bool
+	}{
+		{name: "connector token", token: accessToken},
+		{name: "session", token: e.sessionToken, signedIn: true},
+	} {
+		missing := e.uiDoNoRedirect(t, http.MethodGet, "/no/such/page", tt.token, nil)
+		body := readBody(t, missing)
+		missing.Body.Close()
+		if missing.StatusCode != http.StatusNotFound || !strings.Contains(body, "Page not found") {
+			t.Fatalf("%s: missing page = %d: %s", tt.name, missing.StatusCode, body)
+		}
+		if got := strings.Contains(body, ">@"+e.user.Username+"<"); got != tt.signedIn {
+			t.Fatalf("%s: signed-in shell = %v, want %v: %s", tt.name, got, tt.signedIn, body)
+		}
+	}
 }
 
 // Burning another client's code would leave the rightful exchange looking like a

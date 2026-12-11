@@ -85,7 +85,7 @@ func parseUploadRequest(w http.ResponseWriter, r *http.Request, maxFileBytes int
 		return false
 	}
 	limit := maxFileBytes*int64(files) + storageMultipartOverheadBytes
-	r.Body = http.MaxBytesReader(w, r.Body, limit)
+	setRequestBodyLimit(w, r, limit)
 	if err := r.ParseMultipartForm(storageMultipartMemoryBytes); err != nil {
 		var maxBytesErr *http.MaxBytesError
 		if errors.As(err, &maxBytesErr) {

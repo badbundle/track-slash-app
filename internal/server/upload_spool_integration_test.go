@@ -8,6 +8,7 @@ import (
 	"io"
 	"mime/multipart"
 	"net/http"
+	"net/http/httptest"
 	"os"
 	"strings"
 	"testing"
@@ -130,4 +131,61 @@ func multipartTempFiles(t *testing.T, dir string) []string {
 		}
 	}
 	return names
+}
+
+// A multipart body sent to a route that reads form values, not files, is cut
+// off at the default body cap. None of it reaches a temp file, which nothing
+// would remove. Not parallel: it points TMPDIR at a directory of its own.
+func TestUIMultipartFormPostIsNeverSpooledToTempFiles(t *testing.T) {
+	tmp := t.TempDir()
+	t.Setenv("TMPDIR", tmp)
+	e := newHTTPEnv(t)
+	_, token := e.mustProjectMemberToken(t, "ui-multipart-form")
+
+	var body bytes.Buffer
+	form := multipart.NewWriter(&body)
+	if err := form.WriteField("title", "Launch ideas"); err != nil {
+		t.Fatalf("WriteField: %v", err)
+	}
+	part, err := form.CreateFormFile("file", "large.bin")
+	if err != nil {
+		t.Fatalf("CreateFormFile: %v", err)
+	}
+	// More than the 32 MiB a form value read keeps in memory before it spools.
+	if _, err := part.Write(make([]byte, 33<<20)); err != nil {
+		t.Fatalf("write file: %v", err)
+	}
+	if err := form.Close(); err != nil {
+		t.Fatalf("form.Close: %v", err)
+	}
+
+	// Served without a connection, so the answer does not race the unread
+	// rest of the body.
+	req := httptest.NewRequest(http.MethodPost, e.whiteboardPath(), &body).WithContext(e.ctx)
+	req.Header.Set("Content-Type", form.FormDataContentType())
+	req.Header.Set("HX-Request", "true")
+	req.Header.Set("X-CSRF-Token", uiCSRFTokenForTest("session", token))
+	req.AddCookie(&http.Cookie{Name: uiCookieNameForTest, Value: token, Path: "/"})
+	rec := httptest.NewRecorder()
+	e.ts.Config.Handler.ServeHTTP(rec, req)
+
+	// The form was never read to its end, so the page is not created.
+	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), "title required, max 200 chars") {
+		t.Fatalf("multipart form post code = %d body = %s", rec.Code, rec.Body.String())
+	}
+	if left := multipartTempFiles(t, tmp); len(left) != 0 {
+		t.Fatalf("temp files left after the request: %v", left)
+	}
+}
+
+// An upload route sets its own limit in place of the default body cap, so a
+// file larger than that cap still arrives whole.
+func TestHTTPUploadLargerThanTheDefaultBodyCap(t *testing.T) {
+	t.Parallel()
+	e, _ := newStorageHTTPEnv(t, 12<<20)
+	content := bytes.Repeat([]byte("x"), 11<<20)
+	object := e.mustUploadObject(t, "large.bin", content)
+	if object.ByteSize != int64(len(content)) {
+		t.Fatalf("stored %d bytes, want %d", object.ByteSize, len(content))
+	}
 }

@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"strings"
 
+	"github.com/bradleymackey/track-slash/internal/model"
 	"github.com/bradleymackey/track-slash/internal/store"
 )
 
@@ -147,6 +148,12 @@ func (s *Server) uiOptionalAuth(next http.HandlerFunc) http.HandlerFunc {
 			if !errors.Is(err, store.ErrUnauthorized) {
 				logInternalError("ui optional auth authenticate token", err)
 			}
+			next.ServeHTTP(w, r)
+			return
+		}
+		// A connector's access token is not a browser session, as in
+		// uiAuthMiddleware, so an error page renders anonymously for it too.
+		if auth.Token.Kind == model.AuthTokenKindOAuth {
 			next.ServeHTTP(w, r)
 			return
 		}
