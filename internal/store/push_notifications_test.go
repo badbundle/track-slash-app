@@ -99,6 +99,18 @@ func TestPushEndpointAddressPolicy(t *testing.T) {
 		{"ff02::1", false},
 		{"255.255.255.255", false},
 		{"240.0.0.1", false},
+		{"192.0.0.8", false},
+		{"198.18.0.1", false},
+		{"198.19.255.254", false},
+		{"64:ff9b::a00:1", false},
+		{"64:ff9b:1::a00:1", false},
+		{"2002:a00:1::1", false},
+		{"::a00:1", false},
+		{"::ffff:0:a00:1", false},
+		{"2001:0:a00:1::1", false},
+		{"192.0.1.1", true},
+		{"198.20.0.1", true},
+		{"2001:4860:4860::8888", true},
 	} {
 		addr := netip.MustParseAddr(test.addr)
 		if got := PushEndpointAddressAllowed(addr); got != test.want {

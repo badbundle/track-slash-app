@@ -191,6 +191,7 @@ func (s *Server) Router() http.Handler {
 	r.Use(exposeRequestID)
 	r.Use(s.securityHeaders)
 	r.Use(s.requestDeadline)
+	r.Use(limitRequestBody)
 	if s.devReload {
 		r.Use(s.devReloadMiddleware)
 	}

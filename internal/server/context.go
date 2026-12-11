@@ -503,6 +503,9 @@ func readProjectContextUpload(r *http.Request) (projectContextUploadData, error)
 	if err := r.ParseMultipartForm(maxProjectContextUploadBytes + 1024*1024); err != nil {
 		return projectContextUploadData{}, errors.New("unable to read upload")
 	}
+	// Every caller caps the body at what is held in memory here, so nothing
+	// is spooled. This keeps it so if a cap ever changes.
+	defer removeUploadTempFiles(r)
 	file, header, err := r.FormFile("file")
 	if err != nil {
 		return projectContextUploadData{}, errors.New("file required")

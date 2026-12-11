@@ -153,7 +153,7 @@ func parseSquareImageUpload(w http.ResponseWriter, r *http.Request, maxUploadByt
 		return profileImageUpload{}, false
 	}
 
-	r.Body = http.MaxBytesReader(w, r.Body, maxUploadBytes+storageMultipartOverheadBytes)
+	setRequestBodyLimit(w, r, maxUploadBytes+storageMultipartOverheadBytes)
 	if err := r.ParseMultipartForm(storageMultipartMemoryBytes); err != nil {
 		var maxBytesErr *http.MaxBytesError
 		if errors.As(err, &maxBytesErr) {

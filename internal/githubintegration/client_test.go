@@ -107,6 +107,9 @@ func TestClientRejectsNetworkMalformedAndIncompleteResponses(t *testing.T) {
 	if defaulted.httpClient == nil || defaulted.baseURL != "https://api.github.com" {
 		t.Fatalf("default client = %+v", defaulted)
 	}
+	if httpClient, ok := defaulted.httpClient.(*http.Client); !ok || httpClient.Timeout != defaultHTTPTimeout {
+		t.Fatalf("default HTTP client = %+v, want one that times out", defaulted.httpClient)
+	}
 	client := NewClient(errorDoer{}, "https://api.github.test")
 	if _, err := client.GetRepository(context.Background(), "token", "acme", "widgets"); err == nil {
 		t.Fatal("network error returned nil")

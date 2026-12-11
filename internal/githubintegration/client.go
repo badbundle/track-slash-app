@@ -17,6 +17,11 @@ import (
 
 const githubAPIVersion = "2026-03-10"
 
+// defaultHTTPTimeout bounds one GitHub call made with the default client. The
+// refresh worker sets no deadline of its own, so a connection that stalled
+// would otherwise hold up every link queued behind it.
+const defaultHTTPTimeout = 15 * time.Second
+
 type HTTPDoer interface {
 	Do(*http.Request) (*http.Response, error)
 }
@@ -29,7 +34,7 @@ type Client struct {
 
 func NewClient(httpClient HTTPDoer, baseURL string) *Client {
 	if httpClient == nil {
-		httpClient = http.DefaultClient
+		httpClient = &http.Client{Timeout: defaultHTTPTimeout}
 	}
 	baseURL = strings.TrimRight(strings.TrimSpace(baseURL), "/")
 	if baseURL == "" {
