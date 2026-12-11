@@ -189,7 +189,8 @@ source of a user's rights in a project.
   nothing, since it cannot be a guess.
 - **Push deliveries reach only public addresses.** A browser names its own
   push endpoint, so saving one on `localhost` or a loopback, private,
-  link-local, unique-local, carrier-grade NAT or unspecified address fails
+  link-local, unique-local, carrier-grade NAT or unspecified address, or on an
+  IPv6 address that embeds an IPv4 one (NAT64, 6to4, Teredo), fails
   (`PushEndpointAddressAllowed`). The sender checks each resolved address again
   as it connects and never follows a redirect.
 - **Signing out stops a browser's notifications.** The sign-out form names

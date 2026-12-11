@@ -188,4 +188,15 @@ func TestHTTPUploadLargerThanTheDefaultBodyCap(t *testing.T) {
 	if object.ByteSize != int64(len(content)) {
 		t.Fatalf("stored %d bytes, want %d", object.ByteSize, len(content))
 	}
+
+	// An image upload reads its body through a parser of its own.
+	var face bytes.Buffer
+	if err := png.Encode(&face, image.NewGray(image.Rect(0, 0, 4, 4))); err != nil {
+		t.Fatalf("png.Encode: %v", err)
+	}
+	// A PNG decoder stops at the image end, so padding keeps it valid.
+	padded := append(face.Bytes(), make([]byte, 11<<20)...)
+	if code, body := e.postFile(t, e.authToken, apiPath("/me/profile-image"), "face.png", "", padded); code != http.StatusOK {
+		t.Fatalf("profile image upload code = %d body = %s", code, body)
+	}
 }
