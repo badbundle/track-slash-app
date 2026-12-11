@@ -273,8 +273,10 @@ func (s *Server) Router() http.Handler {
 			r.Post("/me/passkeys/options", firstPartyOnly(s.createMyPasskeyOptions))
 			r.Post("/me/passkeys", firstPartyOnly(s.createMyPasskey))
 			r.Delete("/me/passkeys/{id}", firstPartyOnly(s.revokeMyPasskey))
-			r.Put("/me/devices", s.registerMyDevice)
-			r.Delete("/me/devices", s.unregisterMyDevice)
+			// A device receives the account's notifications for as long as it
+			// stays registered, so a connector may not add or remove one.
+			r.Put("/me/devices", firstPartyOnly(s.registerMyDevice))
+			r.Delete("/me/devices", firstPartyOnly(s.unregisterMyDevice))
 			r.Get("/me/tokens", s.listMyTokens)
 			r.Post("/me/tokens", s.createMyToken)
 			r.Delete("/me/tokens/{id}", s.revokeMyToken)

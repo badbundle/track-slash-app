@@ -18,7 +18,8 @@ type deviceReq struct {
 // registerMyDevice records the signed-in user's iOS device so a form or
 // mention reaches it as a push. The app calls it on every launch: APNs hands
 // out a new token when it chooses to, and a token moves to whoever
-// registered it last.
+// registered it last. The device is bound to the token that makes the call,
+// and its pushes end when that token is revoked.
 func (s *Server) registerMyDevice(w http.ResponseWriter, r *http.Request) {
 	if !s.apnsEnabled {
 		writeError(w, http.StatusServiceUnavailable, "iOS push is not configured")
@@ -29,7 +30,8 @@ func (s *Server) registerMyDevice(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, err.Error())
 		return
 	}
-	if _, err := s.store.UpsertAPNsDevice(r.Context(), currentUser(r).ID, req.Token, req.Name); err != nil {
+	auth := currentAuth(r)
+	if _, err := s.store.UpsertAPNsDevice(r.Context(), auth.User.ID, auth.Token.ID, req.Token, req.Name); err != nil {
 		if errors.Is(err, store.ErrConflict) {
 			writeError(w, http.StatusBadRequest, "invalid device token")
 			return

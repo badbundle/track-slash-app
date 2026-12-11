@@ -161,7 +161,8 @@ func (s *Store) RevokeAuthTokenForUser(ctx context.Context, userID, id uuid.UUID
 // revokeAuthToken revokes one token, the user's own when userID is set. A
 // connector's access token is only the latest of many it mints from its
 // refresh token, so revoking one ends the connector's whole grant for that
-// user; otherwise it would simply mint the next.
+// user; otherwise it would simply mint the next. An iOS device registered
+// with the token stops getting pushes.
 func (s *Store) revokeAuthToken(ctx context.Context, id uuid.UUID, userID *uuid.UUID) error {
 	return pgx.BeginFunc(ctx, s.db, func(tx pgx.Tx) error {
 		var owner uuid.UUID
@@ -176,6 +177,9 @@ func (s *Store) revokeAuthToken(ctx context.Context, id uuid.UUID, userID *uuid.
 				return ErrNotFound
 			}
 			return err
+		}
+		if err := disableAuthTokenPushDevices(ctx, tx, id); err != nil {
+			return err // defensive: the token was just revoked; only a DB outage fails here
 		}
 		if !clientID.Valid {
 			return nil
@@ -197,7 +201,8 @@ func (s *Store) RevokeSessionAuthTokensForUser(ctx context.Context, userID uuid.
 // user but keep, which may be uuid.Nil to keep none, and reports how many it
 // revoked. API and connector tokens are not sessions and are left alone. Every
 // browser push subscription of the user is disabled, the kept session's
-// browser included, and each browser re-enables push for itself.
+// browser included, and each browser re-enables push for itself. So is every
+// iOS device whose sign-in is over; see disableUserPushSubscriptions.
 func (s *Store) RevokeSessionAuthTokensForUserExcept(ctx context.Context, userID, keep uuid.UUID) (int64, error) {
 	return s.revokeSessionAuthTokens(ctx, userID, keep)
 }

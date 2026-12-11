@@ -184,7 +184,15 @@ var apnsTokenPattern = regexp.MustCompile(`^[0-9a-fA-F]{32,200}$`)
 // UpsertAPNsDevice registers an iOS device's APNs token for a user. A token
 // moves to whoever registered it last, as a browser endpoint does, so a phone
 // that signs in as someone else stops receiving the first person's pushes.
-func (s *Store) UpsertAPNsDevice(ctx context.Context, userID uuid.UUID, token, deviceName string) (model.PushSubscription, error) {
+//
+// authTokenID is the user's token that registers the device. The device is
+// bound to it: revoking that token ends the device's pushes, as
+// disableAuthTokenPushDevices and disableUserPushSubscriptions describe. The
+// token has to work still, and a connector's token never registers a device,
+// since no revocation of a connector reaches one. The token's row is locked
+// while the device is written, so a revocation that runs at the same moment
+// either refuses this registration or disables the device it made.
+func (s *Store) UpsertAPNsDevice(ctx context.Context, userID, authTokenID uuid.UUID, token, deviceName string) (model.PushSubscription, error) {
 	token = strings.ToLower(strings.TrimSpace(token))
 	if !apnsTokenPattern.MatchString(token) {
 		return model.PushSubscription{}, fmt.Errorf("invalid APNs device token: %w", ErrConflict)
@@ -197,19 +205,24 @@ func (s *Store) UpsertAPNsDevice(ctx context.Context, userID uuid.UUID, token, d
 	err := pgx.BeginFunc(ctx, s.db, func(tx pgx.Tx) error {
 		var lastSuccessAt, disabledAt sql.NullTime
 		err := tx.QueryRow(ctx, `
-			INSERT INTO push_subscriptions (user_id, kind, endpoint, p256dh, auth_secret, user_agent)
-			SELECT id, 'apns', $2, '', '', $3
-			FROM users
-			WHERE id = $1 AND deleted_at IS NULL
+			INSERT INTO push_subscriptions (user_id, kind, endpoint, p256dh, auth_secret, user_agent, auth_token_id)
+			SELECT u.id, 'apns', $2, '', '', $3, t.id
+			FROM users u
+			JOIN auth_tokens t ON t.user_id = u.id AND t.id = $4
+			WHERE u.id = $1 AND u.deleted_at IS NULL
+			  AND t.kind <> $5 AND t.revoked_at IS NULL
+			  AND (t.expires_at IS NULL OR t.expires_at > now())
+			FOR SHARE OF t
 			ON CONFLICT (endpoint) DO UPDATE
 			SET user_id = EXCLUDED.user_id,
 			    user_agent = EXCLUDED.user_agent,
+			    auth_token_id = EXCLUDED.auth_token_id,
 			    failure_count = 0,
 			    disabled_at = NULL,
 			    updated_at = now()
 			RETURNING id, user_id, endpoint, user_agent, failure_count,
 			          last_success_at, disabled_at, created_at, updated_at
-		`, userID, token, deviceName).Scan(
+		`, userID, token, deviceName, authTokenID, model.AuthTokenKindOAuth).Scan(
 			&out.ID, &out.UserID, &out.Endpoint, &out.UserAgent,
 			&out.FailureCount, &lastSuccessAt, &disabledAt, &out.CreatedAt, &out.UpdatedAt,
 		)
@@ -359,25 +372,60 @@ func (s *Store) DisablePushSubscription(ctx context.Context, userID uuid.UUID, e
 	})
 }
 
-// disableUserPushSubscriptions disables every browser push subscription of a
-// user and suppresses whatever was still queued for them. It runs when web
-// sessions end. An iOS device keeps its pushes: the app signs in with its own
-// token, which ending web sessions leaves alone, as it does every API token.
+// disableUserPushSubscriptions runs when a user's web sessions end, after they
+// are revoked. It disables every browser push subscription of the user, and
+// every iOS device whose sign-in is over, and suppresses whatever was still
+// queued for them.
+//
+// An iOS device is bound to the token that registered it. Its sign-in is over
+// when that token is revoked or expired, or when the device has no token on
+// record: it was registered before devices recorded one, or the token's row
+// is gone. The app signs in with a session, so ending sessions ends its
+// pushes too. A device registered with a token that still works, such as an
+// API token or the session that was kept, keeps its pushes.
 func disableUserPushSubscriptions(ctx context.Context, tx pgx.Tx, userID uuid.UUID) error {
 	if _, err := tx.Exec(ctx, `
-		UPDATE push_subscriptions
+		UPDATE push_subscriptions s
 		SET disabled_at = now(), updated_at = now()
-		WHERE user_id = $1 AND kind = 'web' AND disabled_at IS NULL
+		WHERE s.user_id = $1 AND s.disabled_at IS NULL
+		  AND (s.kind = 'web' OR NOT EXISTS (
+			SELECT 1 FROM auth_tokens t
+			WHERE t.id = s.auth_token_id AND t.revoked_at IS NULL
+			  AND (t.expires_at IS NULL OR t.expires_at > now())
+		  ))
 	`, userID); err != nil {
 		return err
 	}
 	_, err := tx.Exec(ctx, `
 		UPDATE push_notification_deliveries d
-		SET suppressed_at = now(), locked_at = NULL, last_error = 'browser subscription disabled'
+		SET suppressed_at = now(), locked_at = NULL,
+		    last_error = CASE WHEN s.kind = 'apns' THEN 'device sign-in ended' ELSE 'browser subscription disabled' END
 		FROM push_subscriptions s
-		WHERE s.id = d.subscription_id AND s.user_id = $1 AND s.kind = 'web'
+		WHERE s.id = d.subscription_id AND s.user_id = $1 AND s.disabled_at IS NOT NULL
 		  AND d.delivered_at IS NULL AND d.suppressed_at IS NULL AND d.failed_at IS NULL
 	`, userID)
+	return err
+}
+
+// disableAuthTokenPushDevices disables the iOS devices that were registered
+// with one token, and suppresses whatever was still queued for them. It runs
+// when that token is revoked: a phone that is lost or signed out must stop
+// showing the account's notifications.
+func disableAuthTokenPushDevices(ctx context.Context, tx pgx.Tx, authTokenID uuid.UUID) error {
+	if _, err := tx.Exec(ctx, `
+		UPDATE push_subscriptions
+		SET disabled_at = now(), updated_at = now()
+		WHERE auth_token_id = $1 AND disabled_at IS NULL
+	`, authTokenID); err != nil {
+		return err // defensive: no constraint can refuse this; only a DB outage fails here
+	}
+	_, err := tx.Exec(ctx, `
+		UPDATE push_notification_deliveries d
+		SET suppressed_at = now(), locked_at = NULL, last_error = 'device sign-in ended'
+		FROM push_subscriptions s
+		WHERE s.id = d.subscription_id AND s.auth_token_id = $1
+		  AND d.delivered_at IS NULL AND d.suppressed_at IS NULL AND d.failed_at IS NULL
+	`, authTokenID)
 	return err
 }
 

@@ -112,6 +112,10 @@ administration (`/users`, `track_*_user`). A connector that could set the
 password or add a passkey would own a way in that outlives its revocation. A
 display name is not a credential, so a connector may still change that.
 
+It also covers the iOS devices that receive the account's notifications
+(`PUT` and `DELETE /me/devices`). A device a connector registered would go on
+receiving them after the connector was revoked.
+
 **A connector answers a form only through MCP.** A form is how an agent asks
 for a decision, usually from a person, so an answer has to say where it came
 from. `answerableFormFromRoute` refuses a token whose kind is `oauth` on the
