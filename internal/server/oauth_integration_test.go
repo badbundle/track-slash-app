@@ -1027,6 +1027,10 @@ func TestConnectorTokenCannotManageCredentials(t *testing.T) {
 		{name: "begin adding a passkey", method: http.MethodPost, path: "/me/passkeys/options", body: map[string]any{"name": "attacker", "reauth_token": "x"}},
 		{name: "add a passkey", method: http.MethodPost, path: "/me/passkeys", body: map[string]any{}},
 		{name: "revoke a passkey", method: http.MethodDelete, path: "/me/passkeys/" + uuid.NewString(), body: map[string]any{"reauth_token": "x"}},
+		// A registered device receives the account's notifications, and would
+		// go on receiving them after the connector was revoked.
+		{name: "register a device", method: http.MethodPut, path: "/me/devices", body: map[string]any{"token": strings.Repeat("0c", 32)}},
+		{name: "unregister a device", method: http.MethodDelete, path: "/me/devices", body: map[string]any{"token": strings.Repeat("0c", 32)}},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			code, body := e.doWithToken(t, accessToken, tt.method, tt.path, tt.body)

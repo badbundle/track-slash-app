@@ -5,8 +5,40 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/bradleymackey/track-slash/internal/model"
 	"github.com/bradleymackey/track-slash/internal/server"
+	"github.com/bradleymackey/track-slash/internal/store"
 )
+
+// A device is bound to the token that registered it, so revoking a phone's
+// sign-in from somewhere else ends that phone's pushes.
+func TestRevokingADeviceSignInStopsItsPushes(t *testing.T) {
+	t.Parallel()
+	e := newHTTPEnvWithOptions(t, server.Options{APNsEnabled: true})
+	phone, err := e.store.CreateAuthToken(e.ctx, store.CreateAuthTokenParams{UserID: e.adminID, Kind: model.AuthTokenKindSession, Name: "session"})
+	if err != nil {
+		t.Fatalf("CreateAuthToken: %v", err)
+	}
+	token := strings.Repeat("0b", 32)
+	if code, body := e.doWithToken(t, phone.RawToken, http.MethodPut, "/me/devices", map[string]string{"token": token, "name": "iPhone"}); code != http.StatusOK {
+		t.Fatalf("register = %d %s", code, body)
+	}
+	const active = `SELECT count(*) FROM push_subscriptions WHERE kind = 'apns' AND endpoint = $1 AND disabled_at IS NULL`
+	if n := e.countRows(t, active+` AND auth_token_id = $2`, token, phone.Token.ID); n != 1 {
+		t.Fatalf("active devices bound to the phone's sign-in = %d", n)
+	}
+
+	if code, body := e.do(t, http.MethodDelete, "/me/tokens/"+phone.Token.ID.String(), nil); code != http.StatusNoContent {
+		t.Fatalf("revoke the phone's sign-in = %d %s", code, body)
+	}
+	if n := e.countRows(t, active, token); n != 0 {
+		t.Fatalf("active devices after the revocation = %d", n)
+	}
+	// The revoked sign-in cannot register the device again.
+	if code, body := e.doWithToken(t, phone.RawToken, http.MethodPut, "/me/devices", map[string]string{"token": token}); code != http.StatusUnauthorized {
+		t.Fatalf("register with the revoked sign-in = %d %s", code, body)
+	}
+}
 
 func TestRegisterAndUnregisterMyDevice(t *testing.T) {
 	t.Parallel()

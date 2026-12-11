@@ -26,6 +26,8 @@ Or open `Trackslash.xcodeproj` in Xcode. To try it against a dev server, enter `
 
 The app asks for permission after sign-in, registers its APNs token with `PUT /api/v1/me/devices` on every launch, and removes it with `DELETE /api/v1/me/devices` on sign-out. The server sends through Apple when the `TRACK_SLASH_APNS_*` variables are set; see [DEPLOYMENT.md](../DEPLOYMENT.md#ios-app-push). Which events notify is the account's existing Notifications setting on the website (forms are on by default).
 
+The server binds a device to the token the app registered it with. Revoking that sign-in stops the device's notifications, and so does ending the account's sessions with "Sign out everywhere", a password change or a password reset. They start again when the app signs in and registers once more. A connected app's token may not register or remove a device.
+
 A notification carries the page it is about as `url`; tapping a form's notification opens that form.
 
 Push only works on a real device. The simulator accepts `xcrun simctl push` for testing the tap handling, with a payload like `{"aps":{"alert":"Form waiting"},"url":"/owner/projects/KEY/forms/form-5"}`.

@@ -200,6 +200,14 @@ source of a user's rights in a project.
   everywhere" sends the same header, and it and a password change disable push
   on every browser of the account, including the one that changed the password.
   Each browser turns push back on from its own Notifications page.
+- **An iOS device's notifications end with its sign-in.** `PUT /api/v1/me/devices`
+  records the token that registers a device, and a connector's token may not
+  call it. Revoking that token while it still works disables the device and
+  drops what was queued for it. "Sign out everywhere", a password change and a password reset disable
+  every device whose token no longer works or was never recorded. The app
+  signs in with a session, so they end its notifications until it signs in and
+  registers again. A device registered with a token that still works, such as
+  an API token, keeps them.
 - **Uploads are inert.** Only safe raster images are served inline and with
   their own type. Everything else is sent as an octet-stream download with a
   sandbox CSP. The one exception is a form's own content routes (the two
@@ -283,7 +291,8 @@ hold the rules.
   link's page only shows the form, and only that form's POST uses the link.
 - **A reset ends web sessions, not API tokens or connected apps.** Setting the
   password ends every web session and browser push subscription of the
-  account, and any reauthentication still open, in the same transaction, then
+  account, the notifications of every iOS device signed in with one of those
+  sessions, and any reauthentication still open, in the same transaction, then
   sends the browser to sign in; it never signs anyone in. A notice goes to the
   same address and points to Settings → Tokens, where API tokens and connected
   apps are revoked.
@@ -360,6 +369,15 @@ These are known and left as they are. Change one only with that in mind.
   everywhere", a password change and a password reset end web sessions and
   disable push subscriptions, nothing more. API tokens and connected apps are listed on
   Tokens and ended there.
+- **An expired sign-in alone does not stop an iOS device's notifications.**
+  The app's session expires like any other, and a phone that had not been
+  opened for a while would otherwise go quiet without a word. The device is
+  disabled when its token is revoked, or the next time the account's sessions
+  are ended, so "Sign out everywhere" stops a lost phone either way. Once the
+  session has expired there is no working token left to revoke, and ending the
+  account's sessions is the only way to stop the device. A device registered
+  before devices recorded a token is in the same position until the app next
+  registers it.
 - **A sign-out without script can't name its push subscription,** and nothing
   records which session made one, so the server keeps sending to it.
   `Clear-Site-Data` still removes the subscription from a browser that

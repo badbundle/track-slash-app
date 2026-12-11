@@ -151,6 +151,10 @@ func TestResetPasswordSetsANewPasswordOnce(t *testing.T) {
 		t.Fatalf("CreatePasskeyReauthToken: %v", err)
 	}
 	mustUpsertPushSubscription(t, env, a.user.ID, "https://push.example.test/"+uuid.NewString())
+	// The iOS app signs in with a session too, so a reset ends its pushes.
+	if _, err := env.store.UpsertAPNsDevice(env.ctx, a.user.ID, session.Token.ID, strings.Repeat("9a", 32), "iPhone"); err != nil {
+		t.Fatalf("UpsertAPNsDevice: %v", err)
+	}
 
 	token := mustCreatePasswordReset(t, env, a)
 	if len(token) < 43 {

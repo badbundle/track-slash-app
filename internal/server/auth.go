@@ -96,7 +96,8 @@ func requireFirstPartyToken(w http.ResponseWriter, r *http.Request) bool {
 	return true
 }
 
-// firstPartyOnly wraps a credential-management handler in requireFirstPartyToken.
+// firstPartyOnly wraps a handler a connector may not call, such as one that
+// manages credentials, in requireFirstPartyToken.
 func firstPartyOnly(next http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		if !requireFirstPartyToken(w, r) {
