@@ -6,6 +6,8 @@ node_modules/
 # Binaries from a local go build ./cmd/...
 /seed
 /trackd
+playwright-report/
+test-results/
 
 # iOS app
 ios/**/.build/

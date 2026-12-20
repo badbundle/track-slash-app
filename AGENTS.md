@@ -61,6 +61,7 @@ When adding a feature:
 - Integration tests: `*_integration_test.go`, gated on `TEST_DATABASE_URL` or `DATABASE_URL`. Skip when env var is unset so `go test ./...` stays green without infra.
 - Server tests use `httptest.NewServer(srv.Router())` against a real store and Postgres.
 - Realtime tests subscribe to topics via `Hub.Subscribe` and assert events arrive via the same path production clients use.
+- Browser tests: `e2e/*.spec.mjs` (Playwright) drive a seeded server in headless Chromium, for flows that only a browser shows: Back restoring scroll and chart state, live updates, layout at phone width. `make e2e` runs them; see "Browser tests" in `README.md`.
 
 ## Running tests locally
 

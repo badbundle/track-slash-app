@@ -124,6 +124,19 @@ make assets-check
 make down
 ```
 
+### Browser tests
+
+`e2e/` holds Playwright tests that drive a real server in headless Chromium: search, the sprint chart and Insights with their ways back, a change from another session reaching an open sprint board, and the project views on a dense and an empty project at phone and laptop widths in light and dark. Playwright starts `scripts/e2e-server.sh`, which seeds the database named by `E2E_DATABASE_URL` (it must start empty) with `go run ./cmd/seed -scale` and runs trackd on port 8931.
+
+```sh
+npx playwright install chromium --only-shell   # once
+make e2e                                       # recreates the track_e2e database, then runs the tests
+```
+
+Outside CI, Playwright reuses a server already listening on the port, so the tests can run again without seeding. Set `E2E_SCREENSHOTS` to a folder to save each view the layout test checks. CI runs the same tests in the `browser e2e` job.
+
+To look at the dense and empty projects yourself, run `make seed SEED_SCALE=1`: "Platform Backlog" has 300 issues and a running sprint whose scope changed, and "Fresh Start" has nothing in it.
+
 Frontend dependencies are pinned in `package-lock.json`. Generated CSS and JavaScript are committed under `internal/server/static` so the Go binary and Docker image do not need Node.js at runtime. Run `make assets` after changing templates, Tailwind source, or frontend dependencies; CI runs `make assets-check` to catch stale output.
 
 ## Deployment reference
