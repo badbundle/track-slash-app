@@ -20,6 +20,9 @@
   }
 }
 
+/* Search controls carry display utilities, which would otherwise beat the
+   hidden attribute app.js sets on them. */
+[data-finder-open][hidden], [data-finder-shortcut][hidden], [data-finder-scope][hidden] { display: none; }
 .collapsed-only { display: none; }
 body, [data-mobile-sidebar] { height: 100vh; }
 [data-mobile-sidebar] { visibility: hidden; transform: translateX(-100%); }

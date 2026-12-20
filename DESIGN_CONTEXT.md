@@ -17,6 +17,14 @@ Use this as lightweight product/design memory alongside `MANIFESTO.md` and `COMP
 - Recents history is stored per user on the server (the store keeps the 50 newest views), so it follows the user across devices. It never lists an issue the user can no longer read, and signed-out visitors have none.
 - The collapsed icon rail hides Recents entirely rather than squeezing issue keys into icons. On an issue page, the issue's Recents entry is the active destination; with the sidebar collapsed, the page's favorited project is highlighted instead.
 
+## Search
+
+- One search, reached the same way everywhere: the field at the top right of every page, beside the title (an icon between `md` and `lg`), the labelled `Search` button in the phone app bar, `⌘K` or `Ctrl+K`, and `/` outside a text field. Collapsing the sidebar leaves it in place. There is never a second field on the page; the results page's own field takes `/` instead.
+- It opens one palette: full screen on phones, a centred panel on wider screens. It shows recent issues before anything is typed, then projects and issues as you type, with arrow keys, Enter and Escape, and puts focus back where it was. Enter before the latest results arrive opens the first of those results, never a stale one.
+- On a project page the palette says so: `Search in All projects | KEY`, with All projects first and the project's own matches ranked first. A signed-out visitor on a public project searches that project alone.
+- An exact issue key (`KEY-12`, or `12` inside a project) ranks first, then titles and project names. A public project someone only opened by link is searched only from that project's own pages, never from anywhere else, and private issues stay with members.
+- Every result, and `See all results`, is a link, and the results page is a plain form with pages, so search works without script and Back returns to it. Local filters on issue lists stay where they are; search does not replace them.
+
 ## Brand
 
 - The login page's backdrop, icon and colours are the trackslash brand, and the user asked for that brand on every page, not just the front door. Every full page (app shell, login, signup, OAuth consent and error, legal pages) shares the `brand-head` links, a `brand-backdrop`, and the icon with the `trackslash` wordmark. Do not strip the backdrop from in-app pages to get back to a flat `slate-50` page.

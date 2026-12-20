@@ -58,7 +58,11 @@ type uiShellData struct {
 	LoginPanel        *uiLoginPanelData
 	NotificationPanel *uiNotificationPanelData
 	EmailConfirmPanel *uiEmailConfirmPanelData
-	ErrorPanel        *uiErrorPanelData
+	SearchPanel       *uiSearchPanelData
+	// Search is the search link beside the page title and in the phone app
+	// bar. renderUIShell fills it from the page's project.
+	Search     *uiSearchTriggerData
+	ErrorPanel *uiErrorPanelData
 }
 
 type uiSidebarState struct {

@@ -23,6 +23,7 @@
       <i data-lucide="menu" class="h-4 w-4" aria-hidden="true"></i>
     </button>
     {{template "brand-mark"}}
+    {{with .Search}}{{template "search-app-bar-trigger" .}}{{end}}
   </header>
   <button type="button" data-mobile-sidebar-backdrop hidden aria-hidden="true" tabindex="-1" aria-label="Close navigation" class="fixed inset-0 z-30 bg-slate-950/40 md:hidden"></button>
   <div class="app-shell flex min-h-0 flex-1">
@@ -30,6 +31,7 @@
 
     {{template "shell-main" .}}
   </div>
+  {{with .Search}}{{if .Available}}{{template "search-palette" .}}{{end}}{{end}}
   <script src="/static/app.js"></script>
 </body>
 </html>

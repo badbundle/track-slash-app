@@ -2,9 +2,15 @@
     {{/* Back and Forward restore only #main, as every navigation swaps only
     #main. Restoring the whole body would rebuild the sidebar and app bar
     without the listeners app.js attached at load. */}}
-    <main id="main" hx-history-elt class="min-w-0 flex-1 overflow-x-hidden overflow-y-auto">
-      {{template "shell-main-content" .}}
-    </main>
+    {{/* The scroll container wraps #main so the search link beside the page
+    title scrolls with the page without being part of what a navigation
+    swaps or what history saves. The page's first row leaves room for it. */}}
+    <div data-main-scroll class="relative min-w-0 flex-1 overflow-x-hidden overflow-y-auto">
+      {{with .Search}}{{template "search-trigger" .}}{{end}}
+      <main id="main" hx-history-elt class="min-w-0{{if .Search}} md:[&>section>:first-child]:pr-12 lg:[&>section>:first-child]:pr-72{{end}}">
+        {{template "shell-main-content" .}}
+      </main>
+    </div>
 {{end}}
 
 {{define "shell-main-content"}}
@@ -46,6 +52,8 @@
       {{template "notifications-panel" .NotificationPanel}}
       {{else if .EmailConfirmPanel}}
       {{template "email-confirm-panel" .EmailConfirmPanel}}
+      {{else if .SearchPanel}}
+      {{template "search-panel" .SearchPanel}}
       {{else}}
       <section class="mx-auto max-w-6xl px-4 py-4 sm:px-6 sm:py-6">
         <h1 class="text-2xl font-semibold tracking-tight">No work</h1>

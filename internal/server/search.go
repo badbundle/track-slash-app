@@ -84,10 +84,13 @@ func (r searchResponse) mcpOutput() mcpToolOutput {
 // runSearch is the one search every surface calls. A project the caller
 // can't read is refused with the project-level check the project routes use,
 // and the store filters what the caller may see before it ranks anything.
-func (s *Server) runSearch(ctx context.Context, req searchRequest) (searchResponse, error) {
+// searchResults runs a search for a caller and returns the normalized query
+// with the store's hits. REST, MCP and the web search all go through it, so
+// one viewer gets the same results everywhere.
+func (s *Server) searchResults(ctx context.Context, req searchRequest) (string, store.SearchResults, error) {
 	query, err := store.NormalizeSearchQuery(req.Query)
 	if err != nil {
-		return searchResponse{}, err
+		return "", store.SearchResults{}, err
 	}
 	params := store.SearchParams{Query: query, IssueLimit: req.Limit, IssueOffset: req.Offset, OnlyExtra: req.OnlyProject}
 	var user model.User
@@ -98,14 +101,14 @@ func (s *Server) runSearch(ctx context.Context, req searchRequest) (searchRespon
 	if req.Project != nil {
 		project, err := s.store.GetProjectByOwnerKey(ctx, req.Project.Owner, req.Project.Key)
 		if err != nil {
-			return searchResponse{}, err
+			return "", store.SearchResults{}, err
 		}
 		permissions, err := s.store.ProjectPermissionsForUser(ctx, user, project.ID)
 		if err != nil {
-			return searchResponse{}, err // defensive: the project was just found, so only a DB outage fails here
+			return "", store.SearchResults{}, err // defensive: the project was just found, so only a DB outage fails here
 		}
 		if !permissions.CanRead {
-			return searchResponse{}, errSearchForbidden
+			return "", store.SearchResults{}, errSearchForbidden
 		}
 		params.Extra = &store.SearchProjectScope{ID: project.ID, IncludePrivate: permissions.CanReadMembersOnly}
 	}
@@ -113,6 +116,12 @@ func (s *Server) runSearch(ctx context.Context, req searchRequest) (searchRespon
 		params.ProjectLimit = searchProjectHitLimit
 	}
 	results, err := s.store.Search(ctx, params)
+	return query, results, err
+}
+
+// runSearch answers REST and MCP with the JSON shape of a search.
+func (s *Server) runSearch(ctx context.Context, req searchRequest) (searchResponse, error) {
+	query, results, err := s.searchResults(ctx, req)
 	if err != nil {
 		return searchResponse{}, err
 	}

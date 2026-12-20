@@ -149,6 +149,9 @@ func (s *Server) renderUIShell(w http.ResponseWriter, r *http.Request, status in
 		ActiveIssueID: activeIssueID,
 	}
 	data.SidebarInbox = uiSidebarInboxData{Count: inboxCount, Active: data.SidebarActive.View == "inbox"}
+	if data.Search == nil {
+		data.Search = uiSearchTrigger(uiShellSearchProject(data), data.Authenticated)
+	}
 	renderUITemplate(w, status, uiShellTemplateName(r), data)
 }
 

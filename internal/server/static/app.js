@@ -1755,6 +1755,258 @@
       if (readyInsightCharts.has(chart) && !chart.contains(event.target)) hideInsight(chart);
     });
   });
+  // Search. One palette dialog serves the whole page: the trigger beside the
+  // page title, the one in the phone app bar, Cmd or Ctrl+K, and / outside a
+  // field all open it. Each trigger is a link to the results page, so search
+  // works without script. A project page names its search in
+  // [data-finder-scope]; anywhere else searches every project the person may
+  // read, and a signed-out visitor can search only the public project in view.
+  const finderDialog = document.querySelector("[data-finder-palette]");
+  const finderForm = finderDialog && finderDialog.querySelector("[data-finder-form]");
+  const finderInput = finderDialog && finderDialog.querySelector("[data-finder-input]");
+  const finderResults = finderDialog && finderDialog.querySelector("[data-finder-results]");
+  const finderStatus = finderDialog && finderDialog.querySelector("[data-finder-status]");
+  const finderBusy = finderDialog && finderDialog.querySelector("[data-finder-busy]");
+  const finderScope = finderDialog && finderDialog.querySelector("[data-finder-scope]");
+  const finderScopeProject = finderDialog && finderDialog.querySelector("[data-finder-scope-project]");
+  const finderSignedIn = document.body.dataset.authenticated !== "false";
+  const finderMac = /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent || "");
+  const finderDelay = 120;
+  let finderContext = { action: "/search", key: "" };
+  let finderReturnFocus = null;
+  let finderController = null;
+  let finderTimer = null;
+  let finderSequence = 0;
+  let finderActive = -1;
+  let finderOpenFirst = false;
+  const finderAvailable = () => !!finderDialog && (finderSignedIn || !!finderContext.key);
+  const finderReadContext = () => {
+    const scope = mainContent && mainContent.querySelector("[data-finder-scope]");
+    finderContext = scope && scope.dataset.finderScope
+      ? { action: scope.dataset.finderScope, key: scope.dataset.finderKey || "" }
+      : { action: "/search", key: "" };
+  };
+  const syncFinderTriggers = () => {
+    finderReadContext();
+    const available = finderAvailable();
+    document.querySelectorAll("[data-finder-open]").forEach((trigger) => {
+      trigger.hidden = !available;
+      if (available) trigger.setAttribute("href", finderContext.action);
+      const label = trigger.querySelector("[data-finder-label]");
+      if (label) label.textContent = finderSignedIn || !finderContext.key ? "Search" : `Search ${finderContext.key}`;
+    });
+    document.querySelectorAll("[data-finder-shortcut]").forEach((shortcut) => {
+      shortcut.textContent = finderMac ? "⌘K" : "Ctrl K";
+      shortcut.hidden = false;
+    });
+  };
+  const finderOptions = () => finderResults ? Array.from(finderResults.querySelectorAll("[data-finder-option]")) : [];
+  const setFinderActive = (index, scroll = true) => {
+    const options = finderOptions();
+    finderActive = options.length ? Math.max(0, Math.min(index, options.length - 1)) : -1;
+    options.forEach((option, i) => option.setAttribute("aria-selected", i === finderActive ? "true" : "false"));
+    const active = options[finderActive];
+    if (active) {
+      finderInput.setAttribute("aria-activedescendant", active.id);
+      if (scroll) active.scrollIntoView({ block: "nearest" });
+    } else {
+      finderInput.removeAttribute("aria-activedescendant");
+    }
+  };
+  const finderScopeValue = () => {
+    if (!finderContext.key) return "";
+    if (!finderSignedIn) return "project";
+    const checked = finderForm.querySelector('input[name="scope"]:checked');
+    return checked ? checked.value : "all";
+  };
+  const finderQueryString = () => {
+    const params = new URLSearchParams();
+    params.set("q", finderInput.value.trim());
+    const scope = finderScopeValue();
+    if (scope) params.set("scope", scope);
+    return params.toString();
+  };
+  const setFinderBusy = (busy) => {
+    if (finderBusy) finderBusy.hidden = !busy;
+    finderResults.setAttribute("aria-busy", busy ? "true" : "false");
+  };
+  const showFinderResults = (html) => {
+    finderResults.innerHTML = html;
+    finderOptions().forEach((option, i) => { option.id = `finder-option-${i}`; });
+    if (window.htmx) window.htmx.process(finderResults);
+    createIcons();
+    const body = finderResults.querySelector("[data-finder-results-body]");
+    if (finderStatus) finderStatus.textContent = body ? body.dataset.finderStatusText || "" : "";
+    setFinderActive(0, false);
+    finderResults.scrollTop = 0;
+    if (finderOpenFirst) {
+      finderOpenFirst = false;
+      const first = finderOptions()[0];
+      if (first) first.click();
+    }
+  };
+  const showFinderError = () => {
+    finderOpenFirst = false;
+    finderResults.innerHTML = '<p data-finder-error class="px-4 py-6 text-sm text-rose-700 dark:text-rose-300">Search isn’t available right now. Try again in a moment.</p>';
+    if (finderStatus) finderStatus.textContent = "Search isn’t available right now.";
+    setFinderActive(-1);
+  };
+  // Every keystroke cancels the request before it, so a slow answer for an
+  // older query never replaces a newer one.
+  const runFinderSearch = () => {
+    window.clearTimeout(finderTimer);
+    finderTimer = null;
+    if (finderController) finderController.abort();
+    const controller = new AbortController();
+    finderController = controller;
+    const sequence = ++finderSequence;
+    setFinderBusy(true);
+    fetch(`${finderContext.action}/palette?${finderQueryString()}`, {
+      headers: { "HX-Request": "true", Accept: "text/html" },
+      credentials: "same-origin",
+      signal: controller.signal,
+    }).then((response) => {
+      if (!response.ok) throw new Error(`search ${response.status}`);
+      return response.text();
+    }).then((html) => {
+      if (sequence === finderSequence) showFinderResults(html);
+    }).catch((err) => {
+      if (err && err.name === "AbortError") return;
+      if (sequence === finderSequence) showFinderError();
+    }).finally(() => {
+      if (sequence === finderSequence) {
+        setFinderBusy(false);
+        finderController = null;
+      }
+    });
+  };
+  const scheduleFinderSearch = () => {
+    window.clearTimeout(finderTimer);
+    finderTimer = window.setTimeout(runFinderSearch, finderDelay);
+  };
+  const openFinder = () => {
+    if (!finderAvailable() || finderDialog.open) return;
+    finderReturnFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    finderForm.setAttribute("action", finderContext.action);
+    const scoped = !!finderContext.key;
+    if (finderScope) finderScope.hidden = !(scoped && finderSignedIn);
+    if (finderScopeProject) finderScopeProject.textContent = finderContext.key;
+    const all = finderForm.querySelector('input[name="scope"][value="all"]');
+    if (all) all.checked = true;
+    finderInput.placeholder = finderSignedIn || !scoped ? "Search projects and issues" : `Search ${finderContext.key}`;
+    finderInput.value = "";
+    finderResults.innerHTML = "";
+    finderDialog.showModal();
+    finderInput.focus();
+    runFinderSearch();
+  };
+  const closeFinder = (restoreFocus = true) => {
+    if (!finderDialog || !finderDialog.open) return;
+    finderDialog.dataset.finderRestoreFocus = restoreFocus ? "true" : "false";
+    finderDialog.close();
+  };
+  if (finderDialog && finderForm && finderInput && finderResults) {
+    document.addEventListener("click", (event) => {
+      const trigger = event.target instanceof Element && event.target.closest("[data-finder-open]");
+      if (!trigger || event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+      event.preventDefault();
+      // The phone app bar's trigger opens over the sidebar too.
+      if (mobileSidebarOpen) closeMobileSidebar(false);
+      openFinder();
+    });
+    document.addEventListener("keydown", (event) => {
+      if (event.defaultPrevented || event.isComposing) return;
+      const key = event.key;
+      if ((key === "k" || key === "K") && (finderMac ? event.metaKey : event.ctrlKey) && !event.altKey && !event.shiftKey) {
+        if (!finderAvailable()) return;
+        event.preventDefault();
+        if (finderDialog.open) {
+          finderInput.focus();
+          finderInput.select();
+        } else {
+          openFinder();
+        }
+        return;
+      }
+      if (key !== "/" || event.metaKey || event.ctrlKey || event.altKey || finderDialog.open) return;
+      const target = event.target;
+      if (target instanceof Element && target.closest("input, textarea, select, [contenteditable]:not([contenteditable='false']), dialog[open]")) return;
+      if (document.querySelector("[data-client-modal]:not(.hidden)") || mobileSidebarOpen) return;
+      // The results page has its own field; / goes there.
+      const pageInput = mainContent && mainContent.querySelector("[data-finder-page-input]");
+      if (pageInput instanceof HTMLInputElement) {
+        event.preventDefault();
+        pageInput.focus();
+        pageInput.select();
+        return;
+      }
+      if (!finderAvailable()) return;
+      event.preventDefault();
+      openFinder();
+    });
+    finderInput.addEventListener("input", scheduleFinderSearch);
+    finderForm.addEventListener("change", (event) => {
+      if (event.target instanceof HTMLInputElement && event.target.name === "scope") {
+        runFinderSearch();
+        finderInput.focus();
+      }
+    });
+    finderInput.addEventListener("keydown", (event) => {
+      if (event.isComposing) return;
+      const options = finderOptions();
+      if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+        if (!options.length) return;
+        event.preventDefault();
+        const step = event.key === "ArrowDown" ? 1 : -1;
+        setFinderActive(finderActive < 0 ? 0 : (finderActive + step + options.length) % options.length);
+        return;
+      }
+      if (event.key !== "Enter") return;
+      event.preventDefault();
+      // Enter before the latest keystroke's results arrive opens the first
+      // of those results, never a stale option from the query before.
+      if (finderTimer || finderController) {
+        finderOpenFirst = true;
+        if (finderTimer) runFinderSearch();
+        return;
+      }
+      const active = options[finderActive];
+      if (active) active.click();
+    });
+    finderResults.addEventListener("pointermove", (event) => {
+      const option = event.target instanceof Element && event.target.closest("[data-finder-option]");
+      if (!option) return;
+      const index = finderOptions().indexOf(option);
+      if (index >= 0 && index !== finderActive) setFinderActive(index, false);
+    });
+    // A result is a link into #main: the dialog closes and the new page keeps
+    // focus. Opening it in a new tab leaves the palette as it was.
+    finderResults.addEventListener("click", (event) => {
+      const link = event.target instanceof Element && event.target.closest("a[href]");
+      if (!link || event.metaKey || event.ctrlKey || event.shiftKey || event.button !== 0) return;
+      closeFinder(false);
+    });
+    finderDialog.querySelectorAll("[data-finder-close]").forEach((button) => {
+      button.addEventListener("click", () => closeFinder());
+    });
+    // A click on the backdrop lands on the dialog itself.
+    finderDialog.addEventListener("click", (event) => {
+      if (event.target === finderDialog) closeFinder();
+    });
+    finderDialog.addEventListener("close", () => {
+      window.clearTimeout(finderTimer);
+      finderTimer = null;
+      if (finderController) finderController.abort();
+      finderController = null;
+      finderSequence += 1;
+      finderOpenFirst = false;
+      setFinderBusy(false);
+      const restore = finderDialog.dataset.finderRestoreFocus !== "false";
+      delete finderDialog.dataset.finderRestoreFocus;
+      if (restore && finderReturnFocus && finderReturnFocus.isConnected) finderReturnFocus.focus();
+      finderReturnFocus = null;
+    });
+  }
   // Content needs the same setup whether it came with the page, from an htmx
   // swap or from a history restore. A restore brings back only the markup
   // htmx saved, without listeners, sockets or form state.
@@ -1768,6 +2020,7 @@
     syncChangelogRealtime();
     syncPushNotifications(root);
     initInsightCharts(root);
+    syncFinderTriggers();
     // A form refused at Done marks the questions that need an answer; bring
     // the first into view.
     const unanswered = root.querySelector && root.querySelector("[data-form-unanswered]");

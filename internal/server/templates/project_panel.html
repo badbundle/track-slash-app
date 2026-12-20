@@ -1,5 +1,5 @@
 {{define "project-panel"}}
-<section data-sidebar-view="project" data-sidebar-project-id="{{.Project.ID}}" class="mx-auto max-w-6xl px-4 py-4 sm:px-6 sm:py-6">
+<section data-sidebar-view="project" data-sidebar-project-id="{{.Project.ID}}" data-finder-scope="{{projectSearch .Project}}" data-finder-key="{{.Project.Key}}" class="mx-auto max-w-6xl px-4 py-4 sm:px-6 sm:py-6">
   <div id="project-breadcrumb">{{template "breadcrumb" (projectBreadcrumb .Project .View .OwnerCrumb)}}</div>
   <header class="rounded-lg border border-slate-200 bg-white px-4 pt-4 dark:border-slate-800 dark:bg-slate-900 sm:px-5 sm:pt-5">
     <div class="grid grid-cols-[minmax(0,1fr)_auto] items-start gap-3">
