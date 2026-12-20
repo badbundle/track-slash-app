@@ -95,6 +95,12 @@ func TestGetActiveSprintBurnupNilWithoutActiveSprint(t *testing.T) {
 	if err != nil || got != nil {
 		t.Fatalf("completed only = %+v, %v; want nil, nil", got, err)
 	}
+	// Its burn-up on Insights has no scope change: completion ended every
+	// membership, so nothing is "in the sprint now" to compare with.
+	insights, err := env.store.GetProjectInsights(env.ctx, store.ProjectInsightsParams{ProjectID: env.projectID, SprintID: &done.ID, Now: params.Now})
+	if err != nil || insights.Sprints.Burnup == nil || insights.Sprints.Burnup.ScopeChange != nil {
+		t.Fatalf("completed sprint burn-up = %+v, %v; want no scope change", insights.Sprints.Burnup, err)
+	}
 
 	// Activating the planned sprint makes it the answer, and the default
 	// clock is used when Now is zero.

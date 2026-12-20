@@ -623,9 +623,10 @@ func insightSprintBurnup(ctx context.Context, tx pgx.Tx, projectID, sprintID uui
 	burnup.Start = startDay
 	burnup.End = endDay
 	burnup.Days = int(endDay.Sub(startDay).Hours() / 24)
-	// The scope comparison needs a recorded start, exact memberships and a
-	// window that still holds the start day.
-	if startedAt != nil && !estimated && startDay.Equal(insightDayStart(*startedAt)) {
+	// The scope comparison needs an active sprint, a recorded start, exact
+	// memberships and a window that still holds the start day. Completing a
+	// sprint ends every remaining membership, so "now" means nothing after it.
+	if sprint.Status == model.SprintStatusActive && startedAt != nil && !estimated && startDay.Equal(insightDayStart(*startedAt)) {
 		burnup.ScopeChange, err = insightSprintScopeChange(ctx, tx, projectID, sprintID, *startedAt, includePrivate)
 		if err != nil {
 			return nil, err

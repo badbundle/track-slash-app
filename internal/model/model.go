@@ -731,10 +731,10 @@ type ProjectInsightSprintBurnup struct {
 	Days      int                       `json:"days"`
 	Points    []ProjectInsightFlowPoint `json:"points"`
 	Estimated bool                      `json:"estimated"`
-	// ScopeChange compares the sprint's scope at the instant it started with
-	// its scope now. It is nil when that comparison isn't valid: the sprint
-	// has backfilled memberships, no recorded start, or a start older than
-	// the burn-up window.
+	// ScopeChange compares an active sprint's scope at the instant it started
+	// with its scope now. It is nil when that comparison isn't valid: the
+	// sprint is completed, has backfilled memberships, has no recorded start,
+	// or started before the burn-up window.
 	ScopeChange *ProjectInsightSprintScopeChange `json:"scope_change,omitempty"`
 }
 

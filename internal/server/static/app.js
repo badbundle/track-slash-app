@@ -2017,6 +2017,32 @@
       finderReturnFocus = null;
     });
   }
+  // The sprint progress summary stays as the reader last left it, open or
+  // folded to one line. The choice is kept in this browser, for every
+  // project, and a restored or swapped board picks it up again. Until the
+  // reader chooses, a phone shows the one line so the board stays in reach.
+  const sprintProgressKey = "track-sprint-progress";
+  const readySprintProgress = new WeakSet();
+  const syncSprintProgress = (root = document) => {
+    root.querySelectorAll("[data-sprint-progress]").forEach((details) => {
+      if (readySprintProgress.has(details)) return;
+      readySprintProgress.add(details);
+      let choice = null;
+      try {
+        choice = window.localStorage.getItem(sprintProgressKey);
+      } catch (_) {}
+      const narrow = window.matchMedia("(max-width: 639px)").matches;
+      const open = choice ? choice === "open" : !narrow;
+      if (details.open !== open) details.open = open;
+      // Only a reader's own click is a choice; setting it above is not.
+      details.querySelector("summary")?.addEventListener("click", () => {
+        const next = details.open ? "collapsed" : "open";
+        try {
+          window.localStorage.setItem(sprintProgressKey, next);
+        } catch (_) {}
+      });
+    });
+  };
   // Content needs the same setup whether it came with the page, from an htmx
   // swap or from a history restore. A restore brings back only the markup
   // htmx saved, without listeners, sockets or form state.
@@ -2031,6 +2057,7 @@
     syncPushNotifications(root);
     initInsightCharts(root);
     syncFinderTriggers();
+    syncSprintProgress(root);
     // A form refused at Done marks the questions that need an answer; bring
     // the first into view.
     const unanswered = root.querySelector && root.querySelector("[data-form-unanswered]");

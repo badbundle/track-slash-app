@@ -583,6 +583,7 @@ type uiProjectPanelData struct {
 	ClearAssigneeHXGet              string
 	ClearAssigneeHXPush             string
 	ActiveSprint                    *model.Sprint
+	SprintProgress                  *uiSprintProgressData
 	ActiveSprintDescription         uiSprintDescriptionData
 	ActiveSprintAction              string
 	ActiveSprintForm                uiSprintFormData

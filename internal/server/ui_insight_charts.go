@@ -113,6 +113,21 @@ type uiInsightTick struct {
 	Label  string
 	Pos    string
 	Anchor string
+	// Minor ticks are dropped on the narrowest screens, where every label
+	// would not fit.
+	Minor bool
+}
+
+// uiInsightThinTicks marks every other inner tick minor, keeping the first
+// and last, so a 320 px screen still reads the axis without overlaps.
+func uiInsightThinTicks(ticks []uiInsightTick) []uiInsightTick {
+	if len(ticks) <= 3 {
+		return ticks
+	}
+	for i := 1; i < len(ticks)-1; i += 2 {
+		ticks[i].Minor = true
+	}
+	return ticks
 }
 
 type uiInsightPath struct {
@@ -192,6 +207,9 @@ type uiInsightChart struct {
 	// Sprints is the burn-up sprint picker; only the sprint burn-up sets it.
 	Sprints      []uiInsightSprintOption
 	SprintPicker string
+	// Compact draws the chart without its card, header and stats, with a
+	// shorter plot, for a summary placed above other content.
+	Compact bool
 }
 
 type uiProjectInsightsData struct {
@@ -539,7 +557,7 @@ func uiInsightCycleTimeChart(project model.Project, insights model.ProjectInsigh
 			Cells: []string{issue.Identifier, issue.Title, issue.StartedAt.Format("Jan 2, 2006"), issue.CompletedAt.Format("Jan 2, 2006"), duration},
 		})
 	}
-	chart.XTicks = uiInsightTimeTicks(insights.Start, insights.End)
+	chart.XTicks = uiInsightThinTicks(uiInsightTimeTicks(insights.Start, insights.End))
 	chart.Table = uiInsightTable{Caption: "Cycle time of completed issues", Headers: []string{"Issue", "Title", "Started", "Done", "Cycle time"}, Rows: rows, LeftColumns: 2}
 	if cycle.NotStarted > 0 {
 		chart.Notes = append(chart.Notes, fmt.Sprintf("%d %s went straight to Done without In progress, so %s no cycle time.", cycle.NotStarted, uiInsightPlural(cycle.NotStarted, "issue", "issues"), uiInsightPlural(cycle.NotStarted, "has", "have")))
@@ -722,7 +740,7 @@ func uiInsightLineChart(chart *uiInsightChart, series []uiInsightLineSeries, lab
 	}
 	top, step := uiInsightScale(maxValue, true)
 	chart.YTicks = uiInsightYTicks(top, step, uiInsightDecimal)
-	chart.XTicks = xTicks
+	chart.XTicks = uiInsightThinTicks(xTicks)
 	payload := uiInsightChartJSON{Kind: chart.Kind, Top: top, Labels: labels}
 	base := make([]float64, n)
 	mark := "line"
@@ -761,7 +779,7 @@ func uiInsightLineChart(chart *uiInsightChart, series []uiInsightLineSeries, lab
 func uiInsightBarChart(chart *uiInsightChart, series []uiInsightLineSeries, labels []string, xTicks []uiInsightTick, maxValue float64, details []uiInsightDetailJSON) {
 	top, step := uiInsightScale(maxValue, true)
 	chart.YTicks = uiInsightYTicks(top, step, uiInsightDecimal)
-	chart.XTicks = xTicks
+	chart.XTicks = uiInsightThinTicks(xTicks)
 	payload := uiInsightChartJSON{Kind: chart.Kind, Top: top, Labels: labels, Details: details}
 	width := 100.0 / float64(len(series))
 	for i := range labels {

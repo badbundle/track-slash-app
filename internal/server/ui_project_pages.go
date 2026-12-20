@@ -618,6 +618,17 @@ func (s *Server) uiBuildProjectPanel(ctx context.Context, r *http.Request, proje
 			return panel, nil
 		}
 		panel.ActiveSprint = &activeSprints[0]
+		burnup, err := s.store.GetActiveSprintBurnup(ctx, store.ActiveSprintBurnupParams{
+			ProjectID:      projectID,
+			IncludePrivate: permissions.CanReadMembersOnly,
+		})
+		if err != nil {
+			return nil, err
+		}
+		panel.SprintProgress = uiBuildSprintProgress(project, burnup)
+		if panel.SprintProgress != nil {
+			panel.SprintProgress.Note = uiSprintProgressNote(panel.ActiveSprint)
+		}
 		assignees, err = s.store.ListProjectAssignees(ctx, projectID, permissions.CanReadMembersOnly)
 		if err != nil {
 			return nil, err
