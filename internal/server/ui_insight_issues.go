@@ -28,13 +28,32 @@ const (
 var uiInsightStatusOrder = []model.Status{model.StatusTodo, model.StatusInProgress, model.StatusDone, model.StatusClosed}
 
 // uiInsightIssuesQuery is a drill-down request: which statuses, measured at
-// the end of which UTC day (nil for now), plus the Insights range and sprint
-// it came from.
+// the end of which UTC day (nil for now), in which sprint (zero for the whole
+// project), plus the Insights view it came from.
 type uiInsightIssuesQuery struct {
-	Statuses []model.Status
-	Day      *time.Time
-	Insights projectInsightsQuery
-	Offset   int
+	Statuses     []model.Status
+	Day          *time.Time
+	SprintNumber int
+	// View is the Insights range and picked sprint the list goes back to.
+	// Its sprint is zero when Insights showed its default sprint, so going
+	// back does not mark the page as changed.
+	View   projectInsightsQuery
+	Offset int
+}
+
+// uiInsightView is the Insights view a drill-down link comes from: its range
+// and the sprint picked for the sprint chart, empty for the default sprint.
+type uiInsightView struct {
+	Range     model.InsightRange
+	SprintRef string
+}
+
+func (q projectInsightsQuery) uiView() uiInsightView {
+	view := uiInsightView{Range: q.Range}
+	if q.SprintNumber > 0 {
+		view.SprintRef = model.SprintRef(q.SprintNumber)
+	}
+	return view
 }
 
 type uiInsightIssuesLink struct {
@@ -65,11 +84,18 @@ type uiInsightIssuesData struct {
 }
 
 func uiParseInsightIssuesQuery(values url.Values) (uiInsightIssuesQuery, error) {
-	insights, err := parseProjectInsightsValues(values)
+	filter, err := parseProjectInsightsValues(values)
 	if err != nil {
 		return uiInsightIssuesQuery{}, err
 	}
-	query := uiInsightIssuesQuery{Insights: insights}
+	query := uiInsightIssuesQuery{SprintNumber: filter.SprintNumber, View: projectInsightsQuery{Range: filter.Range}}
+	if raw := strings.TrimSpace(values.Get("view_sprint")); raw != "" {
+		number, err := parseTypedRef(raw, "sprint")
+		if err != nil {
+			return uiInsightIssuesQuery{}, fmt.Errorf("view_sprint: %w", err)
+		}
+		query.View.SprintNumber = number
+	}
 	wanted := map[model.Status]bool{}
 	for _, raw := range values["status"] {
 		for _, part := range strings.Split(raw, ",") {
@@ -117,8 +143,9 @@ func uiInsightStatusParam(statuses []model.Status) string {
 }
 
 // uiInsightIssuesPath links a drill-down. day is an as_of date, or empty for
-// now; sprintRef and rng carry the Insights view to go back to.
-func uiInsightIssuesPath(project model.Project, statuses []model.Status, day string, rng model.InsightRange, sprintRef string, offset int, panel bool) string {
+// now; sprintRef limits the list to one sprint, and view is the Insights view
+// to go back to.
+func uiInsightIssuesPath(project model.Project, statuses []model.Status, day string, view uiInsightView, sprintRef string, offset int, panel bool) string {
 	path := uiProjectPath(project) + "/insights/issues"
 	if panel {
 		path += "/panel"
@@ -131,8 +158,11 @@ func uiInsightIssuesPath(project model.Project, statuses []model.Status, day str
 	if sprintRef != "" {
 		query.Set("sprint", sprintRef)
 	}
-	if rng != "" && rng != model.DefaultInsightRange {
-		query.Set("range", string(rng))
+	if view.Range != "" && view.Range != model.DefaultInsightRange {
+		query.Set("range", string(view.Range))
+	}
+	if view.SprintRef != "" {
+		query.Set("view_sprint", view.SprintRef)
 	}
 	if offset > 0 {
 		query.Set("offset", strconv.Itoa(offset))
@@ -140,10 +170,10 @@ func uiInsightIssuesPath(project model.Project, statuses []model.Status, day str
 	return path + "?" + query.Encode()
 }
 
-func uiInsightIssuesLinkFor(project model.Project, statuses []model.Status, day string, rng model.InsightRange, sprintRef string, offset int) uiInsightIssuesLink {
+func uiInsightIssuesLinkFor(project model.Project, statuses []model.Status, day string, view uiInsightView, sprintRef string, offset int) uiInsightIssuesLink {
 	return uiInsightIssuesLink{
-		Href:  uiInsightIssuesPath(project, statuses, day, rng, sprintRef, offset, false),
-		HXGet: uiInsightIssuesPath(project, statuses, day, rng, sprintRef, offset, true),
+		Href:  uiInsightIssuesPath(project, statuses, day, view, sprintRef, offset, false),
+		HXGet: uiInsightIssuesPath(project, statuses, day, view, sprintRef, offset, true),
 	}
 }
 
@@ -202,8 +232,8 @@ func (s *Server) uiBuildInsightIssues(ctx context.Context, r *http.Request, proj
 	}
 	var sprint *model.Sprint
 	sprintRef := ""
-	if query.Insights.SprintNumber > 0 {
-		found, err := s.store.GetSprintByProjectNumber(ctx, project.ID, query.Insights.SprintNumber)
+	if query.SprintNumber > 0 {
+		found, err := s.store.GetSprintByProjectNumber(ctx, project.ID, query.SprintNumber)
 		if err != nil {
 			return nil, err
 		}
@@ -231,6 +261,7 @@ func (s *Server) uiBuildInsightIssues(ctx context.Context, r *http.Request, proj
 		return nil, err
 	}
 	title, statusText := uiInsightStatusTitle(query.Statuses)
+	view := query.View.uiView()
 	data := &uiInsightIssuesData{
 		Project:    project,
 		Title:      title,
@@ -241,8 +272,8 @@ func (s *Server) uiBuildInsightIssues(ctx context.Context, r *http.Request, proj
 		Total:      result.Total,
 		Issues:     items,
 		Back: uiInsightIssuesLink{
-			Href:  uiProjectInsightsPath(project, query.Insights.Range, sprintRef, false),
-			HXGet: uiProjectInsightsPath(project, query.Insights.Range, sprintRef, true),
+			Href:  uiProjectInsightsPath(project, view.Range, view.SprintRef, false),
+			HXGet: uiProjectInsightsPath(project, view.Range, view.SprintRef, true),
 		},
 	}
 	switch {
@@ -260,16 +291,16 @@ func (s *Server) uiBuildInsightIssues(ctx context.Context, r *http.Request, proj
 	// A completed sprint has no "now" to compare with: its last point is the
 	// completion itself.
 	if historical && !atCompletion {
-		now := uiInsightIssuesLinkFor(project, query.Statuses, "", query.Insights.Range, sprintRef, 0)
+		now := uiInsightIssuesLinkFor(project, query.Statuses, "", view, sprintRef, 0)
 		data.Now = &now
 	}
 	data.Summary = uiInsightIssuesSummary(result.Total, query.Offset, len(items))
 	if query.Offset > 0 {
-		prev := uiInsightIssuesLinkFor(project, query.Statuses, day, query.Insights.Range, sprintRef, max(query.Offset-uiInsightIssuesPageSize, 0))
+		prev := uiInsightIssuesLinkFor(project, query.Statuses, day, view, sprintRef, max(query.Offset-uiInsightIssuesPageSize, 0))
 		data.Prev = &prev
 	}
 	if next := query.Offset + uiInsightIssuesPageSize; next < result.Total && next <= uiInsightIssuesMaxOffset {
-		link := uiInsightIssuesLinkFor(project, query.Statuses, day, query.Insights.Range, sprintRef, next)
+		link := uiInsightIssuesLinkFor(project, query.Statuses, day, view, sprintRef, next)
 		data.Next = &link
 	}
 	return data, nil

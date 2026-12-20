@@ -66,7 +66,7 @@ func uiBuildSprintProgress(project model.Project, burnup *model.ProjectInsightSp
 		Range:   model.DefaultInsightRange,
 		Sprints: model.ProjectInsightSprints{Enabled: true, Burnup: burnup},
 	}
-	chart := uiInsightSprintBurnupChart(project, insights)
+	chart := uiInsightSprintBurnupChart(project, insights, uiInsightView{Range: insights.Range})
 	chart.ID = uiSprintProgressID + "-chart"
 	chart.Title = "Sprint progress"
 	chart.Compact = true

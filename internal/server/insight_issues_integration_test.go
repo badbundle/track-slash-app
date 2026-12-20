@@ -109,10 +109,36 @@ func TestUIInsightIssuesDrillDown(t *testing.T) {
 	if _, err := e.pool.Exec(e.ctx, `UPDATE sprint_issue_memberships SET added_at = now() - interval '1 minute' WHERE sprint_id = $1`, sprintID); err != nil {
 		t.Fatalf("backdate membership: %v", err)
 	}
+	// Drilling into the default sprint's chart filters by the sprint, but Back
+	// names no sprint, so Insights comes back as the reader left it, without
+	// Reset.
+	back := `href="` + insights + `" hx-get="` + insights + `/panel" hx-target="#main" data-scroll-top hx-push-url="` + insights + `" data-insight-issues-back`
 	body = e.uiGet(t, scope+"&sprint="+sprint.Ref, e.authToken)
 	if insightIssuesTotal(t, body) != 1 || !strings.Contains(body, private.Identifier) || strings.Contains(body, done.Identifier) || strings.Contains(body, "drill open issue") ||
-		!strings.Contains(body, sprint.Ref+"</span>") || !strings.Contains(body, `href="`+insights+`?sprint=`+sprint.Ref+`"`) {
+		!strings.Contains(body, sprint.Ref+"</span>") || !strings.Contains(body, back) || strings.Contains(body, insights+"?sprint=") {
 		t.Fatalf("sprint drill-down = %s", body)
+	}
+	// With a sprint picked, every chart's links carry it, and Back returns to
+	// it: the sprint chart's list is filtered by it, the burn-up's is not.
+	picked := insights + "?sprint=" + sprint.Ref
+	if drill := insightChartJSON(t, e.uiGet(t, picked, e.authToken), "insight-burnup").Drill; drill == nil || drill.Sprint != "" || drill.ViewSprint != sprint.Ref {
+		t.Fatalf("burn-up drill with a picked sprint = %+v", drill)
+	}
+	if drill := insightChartJSON(t, e.uiGet(t, picked, e.authToken), "insight-sprint-burnup").Drill; drill == nil || drill.Sprint != sprint.Ref || drill.ViewSprint != sprint.Ref {
+		t.Fatalf("sprint drill with a picked sprint = %+v", drill)
+	}
+	pickedBack := `href="` + picked + `" hx-get="` + insights + `/panel?sprint=` + sprint.Ref + `"`
+	body = e.uiGet(t, scope+"&sprint="+sprint.Ref+"&view_sprint="+sprint.Ref, e.authToken)
+	if insightIssuesTotal(t, body) != 1 || !strings.Contains(body, pickedBack) {
+		t.Fatalf("picked sprint drill-down = %s", body)
+	}
+	body = e.uiGet(t, scope+"&view_sprint="+sprint.Ref+"&as_of="+day, e.authToken)
+	if insightIssuesTotal(t, body) != 0 || !strings.Contains(body, pickedBack) ||
+		!strings.Contains(body, `href="`+e.projectPath()+`/insights/issues?status=todo%2Cin_progress%2Cdone&amp;view_sprint=`+sprint.Ref+`"`) {
+		t.Fatalf("burn-up drill-down with a picked sprint = %s", body)
+	}
+	if body = e.uiGet(t, scope+"&view_sprint="+sprint.Ref, e.authToken); insightIssuesTotal(t, body) != 3 || !strings.Contains(body, pickedBack) {
+		t.Fatalf("burn-up drill-down now with a picked sprint = %s", body)
 	}
 
 	for _, tt := range []struct {
@@ -126,6 +152,7 @@ func TestUIInsightIssuesDrillDown(t *testing.T) {
 		{name: "bad offset", path: scope + "&offset=-3", want: http.StatusBadRequest},
 		{name: "bad range", path: scope + "&range=forever", want: http.StatusBadRequest},
 		{name: "missing sprint", path: scope + "&sprint=sprint-42", want: http.StatusNotFound},
+		{name: "bad picked sprint", path: scope + "&view_sprint=42", want: http.StatusBadRequest},
 	} {
 		res := e.uiDoNoRedirect(t, http.MethodGet, tt.path, e.authToken, nil)
 		res.Body.Close()
