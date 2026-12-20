@@ -78,7 +78,7 @@ func (s *Server) uiProjectWorkPanel(w http.ResponseWriter, r *http.Request, view
 		writeUIStoreError(w, err)
 		return
 	}
-	if panel.View != view {
+	if panel.View != uiProjectTabView(view) {
 		// The view does not exist in the project's sprint mode and the panel
 		// fell back to its counterpart; keep the address bar honest.
 		w.Header().Set("HX-Push-Url", uiWithRequestQuery(r, uiProjectViewPath(project, panel.View)))
@@ -147,6 +147,15 @@ func (s *Server) uiProjectAllIssuePage(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	renderUITemplate(w, http.StatusOK, "project-all-issue-page", pageData)
+}
+
+// uiProjectTabView is the view a route renders as: a chart drill-down
+// belongs to Insights.
+func uiProjectTabView(view string) string {
+	if view == "insight-issues" {
+		return "insights"
+	}
+	return view
 }
 
 // uiProjectPanelView keeps an action on the project view it was triggered from,
@@ -502,6 +511,10 @@ func (s *Server) uiBuildProjectPanel(ctx context.Context, r *http.Request, proje
 		return nil, err
 	}
 	view = uiProjectViewFor(project, view)
+	// A chart drill-down is part of Insights: same tab, breadcrumb and
+	// header actions, with the issue list in place of the charts.
+	drillDown := view == "insight-issues"
+	view = uiProjectTabView(view)
 	favorite := false
 	if currentUser(r).ID != uuid.Nil {
 		favorite, err = s.store.IsProjectFavorite(ctx, currentUser(r).ID, projectID)
@@ -767,6 +780,13 @@ func (s *Server) uiBuildProjectPanel(ctx context.Context, r *http.Request, proje
 		}
 		panel.ChangelogPage = pageData
 	case "insights":
+		if drillDown {
+			panel.InsightIssues, err = s.uiBuildInsightIssues(ctx, r, project, permissions.CanReadMembersOnly)
+			if err != nil {
+				return nil, err
+			}
+			break
+		}
 		query, err := parseProjectInsightsValues(r.URL.Query())
 		if err != nil {
 			return nil, fmt.Errorf("%w: %v", errUIBadRequest, err)

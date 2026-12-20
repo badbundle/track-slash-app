@@ -77,6 +77,8 @@ type uiInsightSprintOption struct {
 type uiInsightStat struct {
 	Label string
 	Value string
+	// Link opens the issues behind a count, when there are any.
+	Link *uiInsightIssuesLink
 }
 
 // uiInsightSeries is one legend entry. Mark picks the legend key shape: line,
@@ -173,6 +175,9 @@ type uiInsightRefLine struct {
 type uiInsightTableRow struct {
 	Cells []string
 	Href  string
+	// Links, when set, holds one drill-down per cell (nil for none), so a
+	// count in the table opens the issues behind it without the chart.
+	Links []*uiInsightIssuesLink
 }
 
 type uiInsightTable struct {
@@ -219,6 +224,10 @@ type uiProjectInsightsData struct {
 	PeriodLabel    string
 	SprintsEnabled bool
 	Charts         []uiInsightChart
+	// Reset returns to the default range and sprint with every chart at its
+	// latest point. Customized shows it before any chart is touched.
+	Reset      uiInsightIssuesLink
+	Customized bool
 }
 
 // uiInsightChartJSON is what app.js reads to draw the crosshair and tooltip.
@@ -228,6 +237,94 @@ type uiInsightChartJSON struct {
 	Labels  []string              `json:"labels"`
 	Series  []uiInsightSeriesJSON `json:"series"`
 	Details []uiInsightDetailJSON `json:"details,omitempty"`
+	Drill   *uiInsightDrillJSON   `json:"drill,omitempty"`
+}
+
+// uiInsightDrillJSON lets a pinned tooltip link each count to the issues
+// behind it: Series maps a series key to its status list, Dates holds each
+// point's as_of day.
+type uiInsightDrillJSON struct {
+	Path   string            `json:"path"`
+	Series map[string]string `json:"series"`
+	Dates  []string          `json:"dates"`
+	Sprint string            `json:"sprint,omitempty"`
+	Range  string            `json:"range,omitempty"`
+}
+
+// uiInsightDrill describes how a chart's points link to their issues.
+// statuses maps each linked series key to the statuses it counts.
+type uiInsightDrill struct {
+	Project   model.Project
+	Range     model.InsightRange
+	SprintRef string
+	Statuses  map[string][]model.Status
+	Dates     []string
+}
+
+var (
+	uiInsightScopeStatuses     = []model.Status{model.StatusTodo, model.StatusInProgress, model.StatusDone}
+	uiInsightStartedStatuses   = []model.Status{model.StatusInProgress, model.StatusDone}
+	uiInsightCompletedStatuses = []model.Status{model.StatusDone}
+)
+
+func uiInsightBurnupStatuses() map[string][]model.Status {
+	return map[string][]model.Status{
+		"scope":     uiInsightScopeStatuses,
+		"started":   uiInsightStartedStatuses,
+		"completed": uiInsightCompletedStatuses,
+	}
+}
+
+func uiInsightPointDays(points []model.ProjectInsightFlowPoint) []string {
+	days := make([]string, len(points))
+	for i, point := range points {
+		days[i] = uiInsightPointDay(point)
+	}
+	return days
+}
+
+func (d *uiInsightDrill) json() *uiInsightDrillJSON {
+	if d == nil {
+		return nil
+	}
+	out := &uiInsightDrillJSON{
+		Path:   uiProjectPath(d.Project) + "/insights/issues",
+		Series: map[string]string{},
+		Dates:  d.Dates,
+		Sprint: d.SprintRef,
+	}
+	if d.Range != "" && d.Range != model.DefaultInsightRange {
+		out.Range = string(d.Range)
+	}
+	for key, statuses := range d.Statuses {
+		out.Series[key] = uiInsightStatusParam(statuses)
+	}
+	return out
+}
+
+// latest links a summary count to the issues behind it at the chart's last
+// point, or nothing when the count is zero.
+func (d *uiInsightDrill) latest(statuses []model.Status, count int) *uiInsightIssuesLink {
+	if count == 0 || len(d.Dates) == 0 {
+		return nil
+	}
+	link := uiInsightIssuesLinkFor(d.Project, statuses, d.Dates[len(d.Dates)-1], d.Range, d.SprintRef, 0)
+	return &link
+}
+
+// links returns one drill-down per table cell: nil for the leading label
+// cells, then one per column in keys, except where the count is zero.
+func (d *uiInsightDrill) links(index, leading int, keys []string, values []int) []*uiInsightIssuesLink {
+	links := make([]*uiInsightIssuesLink, leading, leading+len(keys))
+	for k, key := range keys {
+		if values[k] == 0 {
+			links = append(links, nil)
+			continue
+		}
+		link := uiInsightIssuesLinkFor(d.Project, d.Statuses[key], d.Dates[index], d.Range, d.SprintRef, 0)
+		links = append(links, &link)
+	}
+	return links
 }
 
 type uiInsightSeriesJSON struct {
@@ -284,6 +381,11 @@ func uiBuildProjectInsights(project model.Project, insights model.ProjectInsight
 		Range:          insights.Range,
 		PeriodLabel:    uiInsightPeriodLabel(insights),
 		SprintsEnabled: insights.Sprints.Enabled,
+		Reset: uiInsightIssuesLink{
+			Href:  uiProjectInsightsPath(project, "", "", false),
+			HXGet: uiProjectInsightsPath(project, "", "", true),
+		},
+		Customized: insights.Range != model.DefaultInsightRange || selectedSprint != "",
 	}
 	for _, rng := range model.InsightRanges() {
 		data.RangeOptions = append(data.RangeOptions, uiRangeOption{
@@ -295,8 +397,8 @@ func uiBuildProjectInsights(project model.Project, insights model.ProjectInsight
 	}
 	labels := uiInsightPeriodLabels(insights.Bucket, insights.Flow)
 	data.Charts = append(data.Charts,
-		uiInsightBurnupChart(insights, labels),
-		uiInsightFlowChart(insights, labels),
+		uiInsightBurnupChart(project, insights, labels),
+		uiInsightFlowChart(project, insights, labels),
 		uiInsightThroughputChart(insights, labels),
 		uiInsightCycleTimeChart(project, insights),
 	)
@@ -406,39 +508,40 @@ func uiInsightFlowEmpty(chart *uiInsightChart, points []model.ProjectInsightFlow
 	return false
 }
 
-func uiInsightBurnupChart(insights model.ProjectInsights, labels []string) uiInsightChart {
+func uiInsightBurnupChart(project model.Project, insights model.ProjectInsights, labels []string) uiInsightChart {
 	points := insights.Flow
 	chart := uiInsightChart{
 		ID:          "insight-burnup",
 		Title:       "Burn-up",
 		Description: "Scope against started and completed issues at the end of each period. Cancelled issues leave scope; a reopened issue leaves Completed on the day it reopens.",
 		Kind:        "line",
-		PlotLabel:   "Burn-up chart. Use the arrow keys to read each period.",
+		PlotLabel:   "Burn-up chart. Use the arrow keys to read each period, and Enter to pin it and list its issues.",
 	}
 	series := uiInsightBurnupSeries(points, len(points))
-	uiInsightLineChart(&chart, series, labels, uiInsightXTicksForPeriods(insights.Bucket, points), false)
+	drill := &uiInsightDrill{Project: project, Range: insights.Range, Statuses: uiInsightBurnupStatuses(), Dates: uiInsightPointDays(points)}
+	uiInsightLineChart(&chart, series, labels, uiInsightXTicksForPeriods(insights.Bucket, points), false, drill)
 	chart.Table = uiInsightFlowTable("Burn-up by period", labels, []string{"Scope", "Started", "Completed"}, points, func(p model.ProjectInsightFlowPoint) []int {
 		return []int{p.Scope, p.Started, p.Completed}
-	})
+	}, drill, []string{"scope", "started", "completed"})
 	if uiInsightFlowEmpty(&chart, points) {
 		return chart
 	}
 	last := points[len(points)-1]
 	chart.Stats = []uiInsightStat{
 		{Label: "Complete", Value: uiInsightShare(last.Completed, last.Scope)},
-		{Label: "Remaining", Value: strconv.Itoa(last.Scope - last.Completed)},
+		{Label: "Remaining", Value: strconv.Itoa(last.Scope - last.Completed), Link: drill.latest([]model.Status{model.StatusTodo, model.StatusInProgress}, last.Scope-last.Completed)},
 	}
 	return chart
 }
 
-func uiInsightFlowChart(insights model.ProjectInsights, labels []string) uiInsightChart {
+func uiInsightFlowChart(project model.Project, insights model.ProjectInsights, labels []string) uiInsightChart {
 	points := insights.Flow
 	chart := uiInsightChart{
 		ID:          "insight-flow",
 		Title:       "Cumulative flow",
 		Description: "Issues in each status at the end of each period. A widening In progress band means work is starting faster than it finishes.",
 		Kind:        "area",
-		PlotLabel:   "Cumulative flow chart. Use the arrow keys to read each period.",
+		PlotLabel:   "Cumulative flow chart. Use the arrow keys to read each period, and Enter to pin it and list its issues.",
 	}
 	// Stacked bottom to top in workflow order, so finished work sits on the
 	// baseline and the top edge is total open plus done scope.
@@ -447,10 +550,16 @@ func uiInsightFlowChart(insights model.ProjectInsights, labels []string) uiInsig
 		{Key: "in_progress", Label: "In progress", Color: uiInsightBlue, Values: uiInsightFlowValues(points, func(p model.ProjectInsightFlowPoint) int { return p.InProgress })},
 		{Key: "todo", Label: "To do", Color: uiInsightNeutral, Values: uiInsightFlowValues(points, func(p model.ProjectInsightFlowPoint) int { return p.Todo })},
 	}
-	uiInsightLineChart(&chart, series, labels, uiInsightXTicksForPeriods(insights.Bucket, points), true)
+	drill := &uiInsightDrill{Project: project, Range: insights.Range, Dates: uiInsightPointDays(points), Statuses: map[string][]model.Status{
+		"todo":        {model.StatusTodo},
+		"in_progress": {model.StatusInProgress},
+		"done":        {model.StatusDone},
+		"cancelled":   {model.StatusClosed},
+	}}
+	uiInsightLineChart(&chart, series, labels, uiInsightXTicksForPeriods(insights.Bucket, points), true, drill)
 	chart.Table = uiInsightFlowTable("Issues by status and period", labels, []string{"To do", "In progress", "Done", "Cancelled"}, points, func(p model.ProjectInsightFlowPoint) []int {
 		return []int{p.Todo, p.InProgress, p.Done, p.Cancelled}
-	})
+	}, drill, []string{"todo", "in_progress", "done", "cancelled"})
 	if uiInsightFlowEmpty(&chart, points) {
 		return chart
 	}
@@ -460,7 +569,7 @@ func uiInsightFlowChart(insights model.ProjectInsights, labels []string) uiInsig
 	}
 	chart.Stats = []uiInsightStat{
 		{Label: "Average in progress", Value: uiInsightDecimal(float64(total) / float64(len(points)))},
-		{Label: "Cancelled", Value: strconv.Itoa(points[len(points)-1].Cancelled)},
+		{Label: "Cancelled", Value: strconv.Itoa(points[len(points)-1].Cancelled), Link: drill.latest([]model.Status{model.StatusClosed}, points[len(points)-1].Cancelled)},
 	}
 	chart.Notes = append(chart.Notes, "Cancelled issues are not stacked; the table lists them.")
 	return chart
@@ -584,7 +693,7 @@ func uiInsightSprintBurnupChart(project model.Project, insights model.ProjectIns
 		Title:       "Sprint burn-up",
 		Description: "Scope against started and completed issues for one sprint, day by day. Scope moves when issues join or leave the sprint.",
 		Kind:        "line",
-		PlotLabel:   "Sprint burn-up chart. Use the arrow keys to read each day.",
+		PlotLabel:   "Sprint burn-up chart. Use the arrow keys to read each day, and Enter to pin it and list its issues.",
 	}
 	burnup := insights.Sprints.Burnup
 	for _, option := range insights.Sprints.Options {
@@ -620,10 +729,14 @@ func uiInsightSprintBurnupChart(project model.Project, insights model.ProjectIns
 		}
 	}
 	series := uiInsightBurnupSeries(burnup.Points, burnup.Days)
-	uiInsightLineChart(&chart, series, labels, uiInsightDayTicks(days), false)
+	drill := &uiInsightDrill{Project: project, Range: insights.Range, SprintRef: burnup.Ref, Statuses: uiInsightBurnupStatuses(), Dates: uiInsightPointDays(burnup.Points)}
+	uiInsightLineChart(&chart, series, labels, uiInsightDayTicks(days), false, drill)
 	rows := make([]uiInsightTableRow, len(burnup.Points))
 	for i, point := range burnup.Points {
-		rows[i] = uiInsightTableRow{Cells: []string{labels[i], strconv.Itoa(point.Scope), strconv.Itoa(point.Started), strconv.Itoa(point.Completed)}}
+		rows[i] = uiInsightTableRow{
+			Cells: []string{labels[i], strconv.Itoa(point.Scope), strconv.Itoa(point.Started), strconv.Itoa(point.Completed)},
+			Links: drill.links(i, 1, []string{"scope", "started", "completed"}, []int{point.Scope, point.Started, point.Completed}),
+		}
 	}
 	chart.Table = uiInsightTable{Caption: "Sprint burn-up by day", Headers: []string{"Day", "Scope", "Started", "Completed"}, Rows: rows, LeftColumns: 1}
 	if burnup.Estimated {
@@ -638,7 +751,7 @@ func uiInsightSprintBurnupChart(project model.Project, insights model.ProjectIns
 	}
 	last := burnup.Points[len(burnup.Points)-1]
 	chart.Stats = []uiInsightStat{
-		{Label: "Completed", Value: fmt.Sprintf("%d of %d", last.Completed, last.Scope)},
+		{Label: "Completed", Value: fmt.Sprintf("%d of %d", last.Completed, last.Scope), Link: drill.latest(uiInsightCompletedStatuses, last.Completed)},
 		{Label: "Complete", Value: uiInsightShare(last.Completed, last.Scope)},
 	}
 	if burnup.Status == model.SprintStatusActive {
@@ -721,7 +834,7 @@ func uiInsightVelocityChart(insights model.ProjectInsights) uiInsightChart {
 
 // uiInsightLineChart fills line or stacked-area geometry, ticks, legend, and
 // the tooltip JSON. Values may be nil past the present; lines stop there.
-func uiInsightLineChart(chart *uiInsightChart, series []uiInsightLineSeries, labels []string, xTicks []uiInsightTick, stacked bool) {
+func uiInsightLineChart(chart *uiInsightChart, series []uiInsightLineSeries, labels []string, xTicks []uiInsightTick, stacked bool, drill *uiInsightDrill) {
 	n := len(labels)
 	maxValue := 0.0
 	stack := make([]float64, n)
@@ -741,7 +854,7 @@ func uiInsightLineChart(chart *uiInsightChart, series []uiInsightLineSeries, lab
 	top, step := uiInsightScale(maxValue, true)
 	chart.YTicks = uiInsightYTicks(top, step, uiInsightDecimal)
 	chart.XTicks = uiInsightThinTicks(xTicks)
-	payload := uiInsightChartJSON{Kind: chart.Kind, Top: top, Labels: labels}
+	payload := uiInsightChartJSON{Kind: chart.Kind, Top: top, Labels: labels, Drill: drill.json()}
 	base := make([]float64, n)
 	mark := "line"
 	if stacked {
@@ -996,14 +1109,15 @@ func uiInsightEdgeAnchor(k, n int) string {
 	}
 }
 
-func uiInsightFlowTable(caption string, labels, headers []string, points []model.ProjectInsightFlowPoint, pick func(model.ProjectInsightFlowPoint) []int) uiInsightTable {
+func uiInsightFlowTable(caption string, labels, headers []string, points []model.ProjectInsightFlowPoint, pick func(model.ProjectInsightFlowPoint) []int, drill *uiInsightDrill, keys []string) uiInsightTable {
 	table := uiInsightTable{Caption: caption, Headers: append([]string{"Period"}, headers...), LeftColumns: 1}
 	for i, point := range points {
 		cells := []string{labels[i]}
-		for _, v := range pick(point) {
+		values := pick(point)
+		for _, v := range values {
 			cells = append(cells, strconv.Itoa(v))
 		}
-		table.Rows = append(table.Rows, uiInsightTableRow{Cells: cells})
+		table.Rows = append(table.Rows, uiInsightTableRow{Cells: cells, Links: drill.links(i, 1, keys, values)})
 	}
 	return table
 }

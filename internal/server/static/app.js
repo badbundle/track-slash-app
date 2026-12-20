@@ -1497,8 +1497,27 @@
     const node = template?.content.firstElementChild?.cloneNode(true);
     return node instanceof HTMLElement ? node : document.createElement("p");
   };
-  const insightTooltipRow = (swatch, value, label) => {
-    const row = insightTemplate("row");
+  // A pinned point's counts open the issues behind them: the server names,
+  // per series, the statuses it counts and, per point, the day it ends.
+  const insightDrillHref = (state, key, index, panel = false) => {
+    const drill = state.data.drill;
+    const statuses = drill && drill.series ? drill.series[key] : "";
+    const day = drill && Array.isArray(drill.dates) ? drill.dates[index] : "";
+    if (!drill || !drill.path || !statuses || !day) return "";
+    const params = new URLSearchParams({ status: statuses, as_of: day });
+    if (drill.sprint) params.set("sprint", drill.sprint);
+    if (drill.range) params.set("range", drill.range);
+    return `${drill.path}${panel ? "/panel" : ""}?${params.toString()}`;
+  };
+  const insightTooltipRow = (swatch, value, label, href = "") => {
+    const row = insightTemplate(href ? "link" : "row");
+    if (row instanceof HTMLAnchorElement && href) {
+      row.setAttribute("href", href);
+      row.setAttribute("hx-get", href.replace("?", "/panel?"));
+      row.setAttribute("hx-target", "#main");
+      row.setAttribute("data-scroll-top", "");
+      row.setAttribute("hx-push-url", href);
+    }
     const key = row.querySelector("[data-key]");
     if (key) key.classList.add(...String(swatch || "").split(/\s+/).filter(Boolean));
     const valueNode = row.querySelector("[data-value]");
@@ -1533,6 +1552,14 @@
   };
   // A pin is written onto the chart's markup as well, so a history snapshot
   // keeps it and Back brings the chart back pinned where it was.
+  // Reset shows once anything differs from the default view: the server
+  // marks a range or sprint, and a pin or a hidden series shows it here.
+  const syncInsightReset = (chart) => {
+    const reset = chart.closest("[data-project-insights]")?.querySelector("[data-insight-reset]");
+    if (!reset || !reset.hidden) return;
+    const changed = chart.hasAttribute("data-insight-pin") || insightState(chart).hidden.size > 0;
+    if (changed) reset.hidden = false;
+  };
   const setInsightPin = (chart, index) => {
     const state = insightState(chart);
     state.pinned = index !== null;
@@ -1541,6 +1568,7 @@
     } else {
       chart.setAttribute("data-insight-pin", String(index));
     }
+    syncInsightReset(chart);
   };
   const hideInsight = (chart) => {
     const state = insightState(chart);
@@ -1561,7 +1589,10 @@
     index = Math.max(0, Math.min(state.last, index));
     state.index = index;
     const { data } = state;
-    if (state.pinned) chart.setAttribute("data-insight-pin", String(index));
+    if (state.pinned) {
+      chart.setAttribute("data-insight-pin", String(index));
+      syncInsightReset(chart);
+    }
     const title = insightTemplate("title");
     title.textContent = data.labels[index] || "";
     const spoken = [title.textContent];
@@ -1571,10 +1602,14 @@
     }
     const nodes = [title];
     const visible = insightVisibleSeries(state);
+    let links = false;
     visible.forEach((item) => {
       const raw = item.values?.[index];
       const text = item.text?.[index] || (raw === null || raw === undefined ? "–" : insightNumber(raw));
-      nodes.push(insightTooltipRow(item.swatch, text, item.label));
+      // Zero has nothing behind it to list.
+      const href = state.pinned && typeof raw === "number" && raw > 0 ? insightDrillHref(state, item.key, index) : "";
+      if (href) links = true;
+      nodes.push(insightTooltipRow(item.swatch, text, item.label, href));
       spoken.push(`${item.label} ${text}`);
     });
     (data.details || []).forEach((detail) => {
@@ -1584,6 +1619,10 @@
       spoken.push(node.textContent);
     });
     tooltip.replaceChildren(...nodes);
+    // Only a pinned tooltip has links, and only then does it take the
+    // pointer (has-[a]:pointer-events-auto); a hover tooltip must not catch
+    // the pointer it follows.
+    if (links && window.htmx) window.htmx.process(tooltip);
     const fraction = insightFraction(state, index);
     const percent = `${insightCoord(fraction * 100)}%`;
     const crosshair = chart.querySelector("[data-insight-crosshair]");
@@ -1697,6 +1736,7 @@
     chart.querySelectorAll(`[data-series="${CSS.escape(key)}"]`).forEach((element) => element.classList.toggle("hidden", !show));
     restackInsightAreas(chart);
     if (state.index !== null) showInsightIndex(chart, state.index);
+    syncInsightReset(chart);
   };
   // A set rather than a marker attribute: a history snapshot keeps the chart's
   // attributes but not its listeners, so a restored chart must count as new.
@@ -1739,7 +1779,8 @@
     // only a drag moves it. On touch the plot pans vertically (touch-pan-y),
     // so a horizontal drag scrubs and a vertical one still scrolls the page.
     plot.addEventListener("pointerdown", (event) => {
-      if (event.button !== 0) return;
+      // A drill-down link in the pinned tooltip takes its own click.
+      if (event.button !== 0 || (event.target instanceof Element && event.target.closest("a[href]"))) return;
       state.dragging = event.pointerId;
       try {
         plot.setPointerCapture(event.pointerId);
@@ -1776,6 +1817,14 @@
       if (event.key === "ArrowRight") next = current + 1;
       if (event.key === "Home") next = 0;
       if (event.key === "End") next = state.last;
+      if (event.key === "Enter" || event.key === " ") {
+        // Pinning from the keyboard puts the tooltip's issue links next in
+        // the tab order.
+        event.preventDefault();
+        state.pinned = true;
+        showInsightIndex(chart, current, true);
+        return;
+      }
       if (event.key === "Escape") {
         // Escape lets go of a pin and returns to the latest point.
         event.preventDefault();
@@ -2137,6 +2186,16 @@
     if (incoming.dataset.formStep !== current.dataset.formStep) event.preventDefault();
   });
   document.body.addEventListener("htmx:oobAfterSwap", () => createIcons());
+  // A link marked data-scroll-top opens its page at the top, as a full
+  // navigation would; a drill-down from a chart low on Insights would
+  // otherwise land part way down the list. Only the main scroller moves:
+  // scrollIntoView would also shift the page under the phone app bar.
+  document.body.addEventListener("htmx:afterSwap", (event) => {
+    const source = event.detail && event.detail.requestConfig && event.detail.requestConfig.elt;
+    if (!(source instanceof Element) || !source.hasAttribute("data-scroll-top")) return;
+    const scroller = document.querySelector("[data-main-scroll]") || mainContent;
+    if (scroller) scroller.scrollTop = 0;
+  });
   document.body.addEventListener("htmx:afterSwap", (event) => {
     restoreIssueListControls(event.target);
     setUpContent(event.target);
