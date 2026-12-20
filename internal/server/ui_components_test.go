@@ -1115,7 +1115,7 @@ func TestUIShellLocalizesSemanticTimes(t *testing.T) {
 	}
 }
 
-func TestUIChangelogRealtimeRefetchesOnOpenAndResync(t *testing.T) {
+func TestUILiveRefreshRefetchesOnOpenAndResync(t *testing.T) {
 	t.Parallel()
 
 	body, err := uiTemplateFS.ReadFile("static/app.js")
@@ -1125,15 +1125,22 @@ func TestUIChangelogRealtimeRefetchesOnOpenAndResync(t *testing.T) {
 	for _, want := range []string{
 		`socket.addEventListener("open", () => {`,
 		`socket.send(JSON.stringify({ action: "subscribe", topic: activeTopic }));
-      scheduleChangelogRefresh(panel);`,
+      scheduleLiveRefresh(projectID);`,
 		`if (msg && msg.type === "resync") {
-        scheduleChangelogRefresh(panel);
+        scheduleLiveRefresh(projectID);
         return;
       }`,
-		`changelogReconnect = window.setTimeout(syncChangelogRealtime, 1000)`,
+		`if (liveEventMatches(current, msg)) scheduleLiveRefresh(projectID);`,
+		`liveReconnect = window.setTimeout(syncLiveRefresh, 1000)`,
+		// Only the live section is replaced, so the header, the search and
+		// the scroll position stay put, and a busy reader is not interrupted.
+		`swap: "outerHTML",
+      select: "[data-live-refresh]",`,
+		`if (liveRefreshBusy(panel)) {
+      scheduleLiveRefresh(projectID, 1000);`,
 	} {
 		if !strings.Contains(string(body), want) {
-			t.Fatalf("changelog recovery behavior missing %q", want)
+			t.Fatalf("live refresh behavior missing %q", want)
 		}
 	}
 }

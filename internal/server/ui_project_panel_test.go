@@ -609,7 +609,7 @@ func TestUIProjectPanelRendersChangelog(t *testing.T) {
 	}
 	body := buf.String()
 	for _, want := range []string{
-		`data-project-changelog`,
+		`data-project-changelog data-live-refresh data-live-entities="project_changelog"`,
 		`data-project-id="` + projectID.String() + `"`,
 		`data-refresh-url="/bradley/projects/TRACK/changelog/panel"`,
 		`href="/bradley/projects/TRACK/changelog"`,

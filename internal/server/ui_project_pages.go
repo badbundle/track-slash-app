@@ -618,6 +618,8 @@ func (s *Server) uiBuildProjectPanel(ctx context.Context, r *http.Request, proje
 		panel.Tags = projectTags
 		return panel, nil
 	case "sprint":
+		// The live refresh fetches the board again with the reader's filters.
+		panel.SprintRefreshURL = uiProjectSprintPanelPath(project, sprintQuery)
 		activeStatus := model.SprintStatusActive
 		activeSprints, _, err := s.store.ListSprints(ctx, store.ListSprintsParams{
 			ProjectID: projectID,
