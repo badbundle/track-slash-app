@@ -394,3 +394,36 @@ func TestUIIssueRowsUseCompactIssueKeyAndColoredStatus(t *testing.T) {
 		}
 	}
 }
+
+func TestUIProjectTabsPutInsightsBesideTheWorkViews(t *testing.T) {
+	t.Parallel()
+	labels := func(tabs uiTabBarData) []string {
+		var out []string
+		for _, item := range tabs.Items {
+			out = append(out, item.Label)
+		}
+		return out
+	}
+	project := model.Project{OwnerUsername: "owner", Key: "TRACK", SprintsEnabled: true}
+	tabs := uiProjectTabs(project, "insights", nil)
+	if got, want := strings.Join(labels(tabs), ","), "Sprint,Planned,All,Insights,Context,Whiteboard,About"; got != want {
+		t.Fatalf("sprint mode tabs = %s, want %s", got, want)
+	}
+	insights := tabs.Items[3]
+	if !insights.Active || insights.MobileOverflow || insights.WideOverflow || insights.Icon != "chart-line" || insights.HXGet != "/owner/projects/TRACK/insights/panel" {
+		t.Fatalf("insights tab = %+v", insights)
+	}
+	for _, item := range tabs.Items {
+		if item.Active != (item.Label == "Insights") {
+			t.Fatalf("exactly the Insights tab should be active: %+v", item)
+		}
+		if item.WideOverflow != (item.Label == "Whiteboard") {
+			t.Fatalf("only Whiteboard waits for xl: %+v", item)
+		}
+	}
+
+	project.SprintsEnabled = false
+	if got, want := strings.Join(labels(uiProjectTabs(project, "progress", nil)), ","), "In progress,All,Insights,Context,Whiteboard,About"; got != want {
+		t.Fatalf("tabs with sprints off = %s, want %s", got, want)
+	}
+}

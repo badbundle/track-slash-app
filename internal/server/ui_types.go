@@ -498,17 +498,20 @@ type uiTabBarData struct {
 }
 
 type uiTabItem struct {
-	Label          string
-	Icon           string
-	Href           string
-	HXGet          string
-	HXTarget       string
-	HXPushURL      string
-	HXSelect       string
-	HXSelectOOB    string
-	HXSwap         string
-	Active         bool
+	Label       string
+	Icon        string
+	Href        string
+	HXGet       string
+	HXTarget    string
+	HXPushURL   string
+	HXSelect    string
+	HXSelectOOB string
+	HXSwap      string
+	Active      bool
+	// MobileOverflow hides the tab below lg and WideOverflow below xl; the
+	// owning page lists it in its overflow menu at those widths instead.
 	MobileOverflow bool
+	WideOverflow   bool
 	// Count shows a count-badge after the label when it is above zero.
 	Count int
 }

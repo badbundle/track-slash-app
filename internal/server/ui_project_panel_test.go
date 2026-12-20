@@ -182,6 +182,7 @@ func TestUIProjectPanelRendersCohesiveHeaderAndAboutDetails(t *testing.T) {
 	var buf bytes.Buffer
 	err := uiTemplates.ExecuteTemplate(&buf, "project-panel", &uiProjectPanelData{
 		CanWrite:             true,
+		CanManageMembers:     true,
 		Project:              project,
 		View:                 "about",
 		ProjectTabs:          uiProjectTabs(project, "about", selected),
@@ -252,7 +253,7 @@ func TestUIProjectPanelRendersCohesiveHeaderAndAboutDetails(t *testing.T) {
 	if strings.Contains(header, "Fast issue tracking.") {
 		t.Fatalf("project description should not render inside title card: %s", body)
 	}
-	for _, want := range []string{"TRACK", "font-mono text-sm font-semibold uppercase", "Track Slash", "About", "Sprint", "Planned", "All", "Sprint history", "Changelog", `data-lucide="person-standing"`, `data-lucide="archive"`, `data-lucide="history"`, `data-lucide="info"`, `aria-current="page"`, `/bradley/projects/TRACK/image/thumbnail/content?v=` + projectThumbnailID.String(), `id="project-tab-bar"`, `id="project-actions-menu"`, `hx-target="#project-panel-tab-content"`, `hx-select="#project-panel-tab-content"`, `hx-select-oob="#project-breadcrumb,#project-tab-bar,#project-actions-menu,#project-favorite-action"`, `hx-swap="outerHTML"`, `aria-label="New issue"`, `href="/bradley/projects/TRACK/issues/new"`, `hx-get="/bradley/projects/TRACK/issues/new/panel"`, `aria-label="Project actions"`, `data-lucide="more-horizontal"`, "lg:mt-0 lg:border-t-0 lg:pt-0", `href="/bradley/projects/TRACK/sprints"`, `hx-get="/bradley/projects/TRACK/sprints/panel"`, `href="/bradley/projects/TRACK/deleted"`, `hx-get="/bradley/projects/TRACK/deleted/panel"`, `data-lucide="trash-2"`, "Deleted issues"} {
+	for _, want := range []string{"TRACK", "font-mono text-sm font-semibold uppercase", "Track Slash", "About", "Sprint", "Planned", "All", "Sprint history", "Changelog", `data-lucide="person-standing"`, `data-lucide="archive"`, `data-lucide="history"`, `data-lucide="info"`, `aria-current="page"`, `/bradley/projects/TRACK/image/thumbnail/content?v=` + projectThumbnailID.String(), `id="project-tab-bar"`, `id="project-actions-menu"`, `hx-target="#project-panel-tab-content"`, `hx-select="#project-panel-tab-content"`, `hx-select-oob="#project-breadcrumb,#project-tab-bar,#project-actions-menu,#project-favorite-action"`, `hx-swap="outerHTML"`, `aria-label="New issue"`, `href="/bradley/projects/TRACK/issues/new"`, `hx-get="/bradley/projects/TRACK/issues/new/panel"`, `aria-label="Project actions"`, `data-lucide="more-horizontal"`, `role="group" aria-labelledby="project-actions-views"`, `>Views</p>`, `role="group" aria-labelledby="project-actions-manage"`, `>Manage</p>`, `href="/bradley/projects/TRACK/sprints"`, `hx-get="/bradley/projects/TRACK/sprints/panel"`, `href="/bradley/projects/TRACK/deleted"`, `hx-get="/bradley/projects/TRACK/deleted/panel"`, `data-lucide="trash-2"`, "Deleted issues"} {
 		if !strings.Contains(header, want) {
 			t.Fatalf("project title card missing markup %q: %s", want, body)
 		}
@@ -309,10 +310,16 @@ func TestUIProjectPanelRendersCohesiveHeaderAndAboutDetails(t *testing.T) {
 	sprintsIdx := strings.Index(tabMarkup, `href="/bradley/projects/TRACK/sprint"`)
 	plannedIdx := strings.Index(tabMarkup, `href="/bradley/projects/TRACK/planned"`)
 	allIdx := strings.Index(tabMarkup, `href="/bradley/projects/TRACK/all"`)
+	insightsIdx := strings.Index(tabMarkup, `href="/bradley/projects/TRACK/insights"`)
 	contextIdx := strings.Index(tabMarkup, `href="/bradley/projects/TRACK/context"`)
 	whiteboardIdx := strings.Index(tabMarkup, `href="/bradley/projects/TRACK/whiteboard"`)
-	if aboutIdx < 0 || sprintsIdx < 0 || plannedIdx < 0 || allIdx < 0 || contextIdx < 0 || whiteboardIdx < 0 || sprintsIdx > plannedIdx || plannedIdx > allIdx || allIdx > contextIdx || contextIdx > whiteboardIdx || whiteboardIdx > aboutIdx {
-		t.Fatalf("project tabs not ordered sprint, planned, all, context, whiteboard, about: sprint=%d planned=%d all=%d context=%d whiteboard=%d about=%d body=%s", sprintsIdx, plannedIdx, allIdx, contextIdx, whiteboardIdx, aboutIdx, body)
+	if aboutIdx < 0 || sprintsIdx < 0 || plannedIdx < 0 || allIdx < 0 || insightsIdx < 0 || contextIdx < 0 || whiteboardIdx < 0 || sprintsIdx > plannedIdx || plannedIdx > allIdx || allIdx > insightsIdx || insightsIdx > contextIdx || contextIdx > whiteboardIdx || whiteboardIdx > aboutIdx {
+		t.Fatalf("project tabs not ordered sprint, planned, all, insights, context, whiteboard, about: sprint=%d planned=%d all=%d insights=%d context=%d whiteboard=%d about=%d body=%s", sprintsIdx, plannedIdx, allIdx, insightsIdx, contextIdx, whiteboardIdx, aboutIdx, body)
+	}
+	// Insights is a tab at every width, so it is one tap away and never in
+	// the actions menu.
+	if got := strings.Count(header, `href="/bradley/projects/TRACK/insights"`); got != 1 {
+		t.Fatalf("insights should render once, as a tab; got %d: %s", got, body)
 	}
 	for _, overflowOnly := range []string{`href="/bradley/projects/TRACK/sprints"`, `href="/bradley/projects/TRACK/changelog"`} {
 		if strings.Contains(tabMarkup, overflowOnly) {
@@ -332,7 +339,9 @@ func TestUIProjectPanelRendersCohesiveHeaderAndAboutDetails(t *testing.T) {
 		t.Fatalf("sprint history should render once in project overflow; got %d: %s", got, body)
 	}
 	requireMarkupOrder(t, header, `href="/bradley/projects/TRACK/sprints"`, `href="/bradley/projects/TRACK/changelog"`)
-	for _, want := range []string{"flex flex-nowrap", "gap-4 sm:gap-6", "hidden lg:inline-flex", "lg:hidden"} {
+	requireMarkupOrder(t, header, `>Views</p>`, `href="/bradley/projects/TRACK/sprints"`)
+	requireMarkupOrder(t, header, `href="/bradley/projects/TRACK/deleted"`, `>Manage</p>`)
+	for _, want := range []string{"flex flex-nowrap", "gap-4 sm:gap-6", "hidden lg:inline-flex", "lg:hidden", "hidden xl:inline-flex", "xl:hidden", `class="hidden h-4 w-4 sm:block"`} {
 		if !strings.Contains(header, want) {
 			t.Fatalf("project header missing responsive tab overflow markup %q: %s", want, body)
 		}
@@ -1269,5 +1278,44 @@ func TestUIProjectPanelHidesIssueControlsWithoutActiveSprint(t *testing.T) {
 		if strings.Contains(body, notWant) {
 			t.Fatalf("sprint panel without an active sprint included %q: %s", notWant, body)
 		}
+	}
+}
+
+func TestUIProjectActionsMenuKeepsManagementApart(t *testing.T) {
+	t.Parallel()
+	project := model.Project{ID: uuid.New(), OwnerUsername: "owner", Key: "TRACK", Name: "Track Slash", SprintsEnabled: true}
+	render := func(panel uiProjectPanelData) string {
+		t.Helper()
+		panel.Project = project
+		panel.View = "all"
+		panel.ProjectTabs = uiProjectTabs(project, "all", nil)
+		var buf bytes.Buffer
+		if err := uiTemplates.ExecuteTemplate(&buf, "project-panel", &panel); err != nil {
+			t.Fatalf("ExecuteTemplate: %v", err)
+		}
+		body := buf.String()
+		start := strings.Index(body, `id="project-actions-menu"`)
+		end := strings.Index(body[start:], "</details>")
+		return body[start : start+end]
+	}
+
+	// A reader sees the views and nothing to manage.
+	menu := render(uiProjectPanelData{})
+	if !strings.Contains(menu, `>Views</p>`) || strings.Contains(menu, `>Manage</p>`) || strings.Contains(menu, ">Members</span>") || strings.Contains(menu, ">Delete project</span>") {
+		t.Fatalf("reader menu: %s", menu)
+	}
+	if strings.Contains(menu, "/insights") {
+		t.Fatalf("insights is a tab, not a menu item: %s", menu)
+	}
+
+	// The owner gets Members, then Delete project below its own divider.
+	menu = render(uiProjectPanelData{CanManageMembers: true, CanDeleteProject: true})
+	requireMarkupOrder(t, menu, `>Manage</p>`, ">Members</span>")
+	requireMarkupOrder(t, menu, ">Members</span>", `<div class="mt-1 border-t border-slate-100 pt-1 dark:border-slate-800">`+"\n"+`              <a href="/owner/projects/TRACK/delete?view=all"`)
+
+	// Delete alone needs no divider under the heading.
+	menu = render(uiProjectPanelData{CanDeleteProject: true})
+	if !strings.Contains(menu, `>Manage</p>`) || strings.Contains(menu, ">Members</span>") || !strings.Contains(menu, "<div >") {
+		t.Fatalf("delete-only menu: %s", menu)
 	}
 }

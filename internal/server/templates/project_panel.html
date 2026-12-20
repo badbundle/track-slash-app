@@ -45,23 +45,19 @@
             <i data-lucide="more-horizontal" class="h-4 w-4" aria-hidden="true"></i>
           </summary>
           <div class="absolute right-0 top-11 z-20 w-48 rounded-lg border border-slate-200 bg-white p-2 shadow-sm dark:border-slate-800 dark:bg-slate-950">
-            {{range .ProjectTabs.Items}}
-            {{if .MobileOverflow}}
-            <a href="{{.Href}}" {{if .HXGet}}hx-get="{{.HXGet}}"{{end}} {{if .HXTarget}}hx-target="{{.HXTarget}}"{{end}} {{if .HXPushURL}}hx-push-url="{{.HXPushURL}}"{{end}} {{if .HXSelect}}hx-select="{{.HXSelect}}"{{end}} {{if .HXSelectOOB}}hx-select-oob="{{.HXSelectOOB}}"{{end}} {{if .HXSwap}}hx-swap="{{.HXSwap}}"{{end}} {{if .Active}}aria-current="page"{{end}} class="flex items-center gap-2 rounded-md px-2 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-inset focus:ring-indigo-500 lg:hidden {{if .Active}}bg-indigo-50 text-indigo-700 dark:bg-indigo-950/50 dark:text-indigo-200{{else}}text-slate-700 hover:bg-slate-100 dark:text-slate-200 dark:hover:bg-slate-800{{end}}">
-              {{if .Icon}}<i data-lucide="{{.Icon}}" class="h-4 w-4" aria-hidden="true"></i>{{end}}
-              <span>{{.Label}}</span>
-            </a>
-            {{end}}
-            {{end}}
-            <div class="mt-1 border-t border-slate-100 pt-1 dark:border-slate-800 lg:mt-0 lg:border-t-0 lg:pt-0">
-              {{if .CanManageMembers}}<a href="{{projectMembers .Project}}" hx-get="{{projectMembersPanel .Project}}" hx-target="#project-panel-tab-content" hx-select="#project-panel-tab-content" hx-select-oob="#project-breadcrumb,#project-tab-bar,#project-actions-menu,#project-favorite-action" hx-swap="outerHTML" hx-push-url="{{projectMembers .Project}}" {{if eq .View "members"}}aria-current="page"{{end}} class="flex w-full items-center gap-2 rounded-md px-2 py-2 text-left text-sm {{if eq .View "members"}}bg-indigo-50 text-indigo-700 dark:bg-indigo-950/50 dark:text-indigo-200{{else}}text-slate-700 hover:bg-slate-100 dark:text-slate-200 dark:hover:bg-slate-800{{end}} focus:outline-none focus:ring-2 focus:ring-inset focus:ring-indigo-500">
-                <i data-lucide="users" class="h-4 w-4" aria-hidden="true"></i>
-                <span>Members</span>
-              </a>{{end}}
-              <a href="{{projectView .Project "insights"}}" hx-get="{{projectPanel .Project "insights"}}" hx-target="#project-panel-tab-content" hx-select="#project-panel-tab-content" hx-select-oob="#project-breadcrumb,#project-tab-bar,#project-actions-menu,#project-favorite-action" hx-swap="outerHTML" hx-push-url="{{projectView .Project "insights"}}" {{if eq .View "insights"}}aria-current="page"{{end}} class="flex items-center gap-2 rounded-md px-2 py-2 text-sm {{if eq .View "insights"}}bg-indigo-50 text-indigo-700 dark:bg-indigo-950/50 dark:text-indigo-200{{else}}text-slate-700 hover:bg-slate-100 dark:text-slate-200 dark:hover:bg-slate-800{{end}} focus:outline-none focus:ring-2 focus:ring-inset focus:ring-indigo-500">
-                <i data-lucide="chart-line" class="h-4 w-4" aria-hidden="true"></i>
-                <span>Insights</span>
+            {{/* Views first, then managing the project, so navigation and
+            administration never mix. Tabs that don't fit the tab bar at the
+            current width are listed here instead. */}}
+            <div role="group" aria-labelledby="project-actions-views">
+              <p id="project-actions-views" class="px-2 pb-1 pt-1.5 text-[11px] font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">Views</p>
+              {{range .ProjectTabs.Items}}
+              {{if or .MobileOverflow .WideOverflow}}
+              <a href="{{.Href}}" {{if .HXGet}}hx-get="{{.HXGet}}"{{end}} {{if .HXTarget}}hx-target="{{.HXTarget}}"{{end}} {{if .HXPushURL}}hx-push-url="{{.HXPushURL}}"{{end}} {{if .HXSelect}}hx-select="{{.HXSelect}}"{{end}} {{if .HXSelectOOB}}hx-select-oob="{{.HXSelectOOB}}"{{end}} {{if .HXSwap}}hx-swap="{{.HXSwap}}"{{end}} {{if .Active}}aria-current="page"{{end}} class="flex items-center gap-2 rounded-md px-2 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-inset focus:ring-indigo-500 {{if .WideOverflow}}xl:hidden{{else}}lg:hidden{{end}} {{if .Active}}bg-indigo-50 text-indigo-700 dark:bg-indigo-950/50 dark:text-indigo-200{{else}}text-slate-700 hover:bg-slate-100 dark:text-slate-200 dark:hover:bg-slate-800{{end}}">
+                {{if .Icon}}<i data-lucide="{{.Icon}}" class="h-4 w-4" aria-hidden="true"></i>{{end}}
+                <span>{{.Label}}</span>
               </a>
+              {{end}}
+              {{end}}
               <a href="{{projectView .Project "timeline"}}" hx-get="{{projectPanel .Project "timeline"}}" hx-target="#project-panel-tab-content" hx-select="#project-panel-tab-content" hx-select-oob="#project-breadcrumb,#project-tab-bar,#project-actions-menu,#project-favorite-action" hx-swap="outerHTML" hx-push-url="{{projectView .Project "timeline"}}" {{if eq .View "timeline"}}aria-current="page"{{end}} class="flex items-center gap-2 rounded-md px-2 py-2 text-sm {{if eq .View "timeline"}}bg-indigo-50 text-indigo-700 dark:bg-indigo-950/50 dark:text-indigo-200{{else}}text-slate-700 hover:bg-slate-100 dark:text-slate-200 dark:hover:bg-slate-800{{end}} focus:outline-none focus:ring-2 focus:ring-inset focus:ring-indigo-500">
                 <i data-lucide="chart-gantt" class="h-4 w-4" aria-hidden="true"></i>
                 <span>Timeline</span>
@@ -83,12 +79,21 @@
                 <span>Deleted issues</span>
               </a>
             </div>
-            {{if .CanDeleteProject}}
-            <div class="mt-1 border-t border-slate-100 pt-1 dark:border-slate-800">
+            {{if or .CanManageMembers .CanDeleteProject}}
+            <div role="group" aria-labelledby="project-actions-manage" class="mt-1 border-t border-slate-100 pt-1 dark:border-slate-800">
+              <p id="project-actions-manage" class="px-2 pb-1 pt-1.5 text-[11px] font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">Manage</p>
+              {{if .CanManageMembers}}<a href="{{projectMembers .Project}}" hx-get="{{projectMembersPanel .Project}}" hx-target="#project-panel-tab-content" hx-select="#project-panel-tab-content" hx-select-oob="#project-breadcrumb,#project-tab-bar,#project-actions-menu,#project-favorite-action" hx-swap="outerHTML" hx-push-url="{{projectMembers .Project}}" {{if eq .View "members"}}aria-current="page"{{end}} class="flex w-full items-center gap-2 rounded-md px-2 py-2 text-left text-sm {{if eq .View "members"}}bg-indigo-50 text-indigo-700 dark:bg-indigo-950/50 dark:text-indigo-200{{else}}text-slate-700 hover:bg-slate-100 dark:text-slate-200 dark:hover:bg-slate-800{{end}} focus:outline-none focus:ring-2 focus:ring-inset focus:ring-indigo-500">
+                <i data-lucide="users" class="h-4 w-4" aria-hidden="true"></i>
+                <span>Members</span>
+              </a>{{end}}
+              {{if .CanDeleteProject}}
+              <div {{if .CanManageMembers}}class="mt-1 border-t border-slate-100 pt-1 dark:border-slate-800"{{end}}>
               <a href="{{projectDelete .Project}}?view={{.View}}" hx-get="{{projectDelete .Project}}?view={{.View}}" hx-target="#main" hx-push-url="false" aria-haspopup="dialog" class="flex items-center gap-2 rounded-md px-2 py-2 text-sm text-rose-600 hover:bg-rose-50 focus:outline-none focus:ring-2 focus:ring-inset focus:ring-rose-500 dark:text-rose-300 dark:hover:bg-rose-950/40">
                 <i data-lucide="trash-2" class="h-4 w-4" aria-hidden="true"></i>
                 <span>Delete project</span>
               </a>
+              </div>
+              {{end}}
             </div>
             {{end}}
           </div>

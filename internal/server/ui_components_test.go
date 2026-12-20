@@ -1415,6 +1415,7 @@ func TestUITabBarComponentRendersReusableTabs(t *testing.T) {
 			{Label: "One", Icon: "circle", Href: "/one", HXGet: "/one/panel", HXTarget: "#main", HXPushURL: "/one", Active: true},
 			{Label: "Two", Icon: "square", Href: "/two", HXGet: "/two/panel", HXTarget: "#main", HXPushURL: "/two"},
 			{Label: "Three", Icon: "triangle", Href: "/three", HXGet: "/three/panel", HXTarget: "#main", HXPushURL: "/three", MobileOverflow: true},
+			{Label: "Four", Icon: "square", Href: "/four", HXGet: "/four/panel", HXTarget: "#main", HXPushURL: "/four", MobileOverflow: true, WideOverflow: true},
 		},
 	})
 	if err != nil {
@@ -1422,7 +1423,7 @@ func TestUITabBarComponentRendersReusableTabs(t *testing.T) {
 	}
 
 	body := buf.String()
-	for _, want := range []string{`aria-label="Example views"`, "flex flex-nowrap", "gap-4 sm:gap-6", "border-b-4", `data-lucide="circle"`, `href="/one"`, `hx-get="/one/panel"`, `aria-current="page"`, `href="/two"`, `href="/three"`, `hidden lg:inline-flex`} {
+	for _, want := range []string{`aria-label="Example views"`, "flex flex-nowrap", "gap-4 sm:gap-6", "border-b-4", `data-lucide="circle"`, `href="/one"`, `hx-get="/one/panel"`, `aria-current="page"`, `href="/two"`, `href="/three"`, `hidden lg:inline-flex`, `href="/four"`, `hidden xl:inline-flex`, `class="hidden h-4 w-4 sm:block"`} {
 		if !strings.Contains(body, want) {
 			t.Fatalf("tab bar missing markup %q: %s", want, body)
 		}

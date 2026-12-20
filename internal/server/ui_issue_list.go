@@ -58,6 +58,18 @@ func uiProjectTabs(project model.Project, view string, assigneeIDs []uuid.UUID) 
 				Active:      view == "all",
 			},
 			{
+				Label:       "Insights",
+				Icon:        "chart-line",
+				Href:        uiProjectViewPath(project, "insights"),
+				HXGet:       uiProjectPanelPath(project, "insights"),
+				HXTarget:    projectPanelTarget,
+				HXPushURL:   uiProjectViewPath(project, "insights"),
+				HXSelect:    projectPanelTarget,
+				HXSelectOOB: projectPanelSelectOOB,
+				HXSwap:      "outerHTML",
+				Active:      view == "insights",
+			},
+			{
 				Label:          "Context",
 				Icon:           "book-open",
 				Href:           uiProjectViewPath(project, "context"),
@@ -82,6 +94,8 @@ func uiProjectTabs(project model.Project, view string, assigneeIDs []uuid.UUID) 
 				HXSwap:         "outerHTML",
 				Active:         view == "whiteboard",
 				MobileOverflow: true,
+				// Seven tabs don't fit beside a full sidebar until xl.
+				WideOverflow: true,
 			},
 			{
 				Label:          "About",
