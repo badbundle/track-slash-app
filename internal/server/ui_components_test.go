@@ -1115,7 +1115,7 @@ func TestUIShellLocalizesSemanticTimes(t *testing.T) {
 	}
 }
 
-func TestUIChangelogRealtimeRefetchesOnOpenAndResync(t *testing.T) {
+func TestUILiveRefreshRefetchesOnOpenAndResync(t *testing.T) {
 	t.Parallel()
 
 	body, err := uiTemplateFS.ReadFile("static/app.js")
@@ -1125,15 +1125,42 @@ func TestUIChangelogRealtimeRefetchesOnOpenAndResync(t *testing.T) {
 	for _, want := range []string{
 		`socket.addEventListener("open", () => {`,
 		`socket.send(JSON.stringify({ action: "subscribe", topic: activeTopic }));
-      scheduleChangelogRefresh(panel);`,
+      scheduleLiveRefresh(projectID);`,
 		`if (msg && msg.type === "resync") {
-        scheduleChangelogRefresh(panel);
+        scheduleLiveRefresh(projectID);
         return;
       }`,
-		`changelogReconnect = window.setTimeout(syncChangelogRealtime, 1000)`,
+		`if (liveEventMatches(current, msg)) scheduleLiveRefresh(projectID);`,
+		// A dropped socket backs off; a hidden tab waits until it shows.
+		`liveReconnect = window.setTimeout(syncLiveRefresh, liveReconnectDelay);
+      liveReconnectDelay = Math.min(liveReconnectDelay * 2, 30000);`,
+		`if (document.hidden) {
+      liveRefreshDeferred = projectID;
+      return;
+    }`,
+		// Project events name the project by their own ID.
+		`if (msg.entity === "project") return msg.id === panel.dataset.projectId;`,
+		// Only the live section is replaced, so the header, the search and
+		// the scroll position stay put, and a busy reader is not interrupted:
+		// not when the refresh starts, nor when its response lands.
+		`swap: "outerHTML",
+      select: "[data-live-refresh]",`,
+		`if (liveRefreshBusy(panel)) {
+      scheduleLiveRefresh(projectID, 1000);`,
+		`document.body.addEventListener("htmx:beforeSwap", (event) => {
+    const request = liveRefreshRequest;`,
+		`if (liveRefreshBusy(request.panel)) {
+      request.again = true;`,
+		// A response for another view loads in full instead of being
+		// swapped into the section.
+		`const moved = liveRefreshMovedTo(detail.xhr);
+    if (moved) {
+      window.location.assign(moved);`,
+		`if (!response.querySelector("[data-live-refresh]")) {
+      window.location.reload();`,
 	} {
 		if !strings.Contains(string(body), want) {
-			t.Fatalf("changelog recovery behavior missing %q", want)
+			t.Fatalf("live refresh behavior missing %q", want)
 		}
 	}
 }
@@ -1317,7 +1344,7 @@ func TestUIShellSetsUpContentTheSameWayEverywhere(t *testing.T) {
 		"syncCheckboxReveals(root);",
 		"syncRepeatTimeZones(root);",
 		"syncSidebarActive();",
-		"syncChangelogRealtime();",
+		"syncLiveRefresh();",
 		"syncPushNotifications(root);",
 		"initInsightCharts(root);",
 	} {

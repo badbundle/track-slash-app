@@ -5,6 +5,7 @@ POSTGRES_PORT ?= 5432
 DATABASE_URL ?= postgres://track:track@localhost:$(POSTGRES_PORT)/track?sslmode=disable
 TEST_DATABASE_NAME ?= track_test
 TEST_DATABASE_URL ?= postgres://track:track@localhost:$(POSTGRES_PORT)/$(TEST_DATABASE_NAME)?sslmode=disable
+E2E_DATABASE_NAME ?= track_e2e
 PORT ?= 8080
 IMAGE ?= track-slash-frontend
 SEED_USERNAME ?= demo
@@ -12,7 +13,7 @@ SEED_PASSWORD ?= correct-horse-battery
 SEED_NAME ?= Demo User
 SEED_PROJECT_PREFIX ?= DEMO
 
-.PHONY: run run-once migrate docker-migrate seed up down db-logs test tidy build vet assets assets-check
+.PHONY: run run-once migrate docker-migrate seed up down db-logs test e2e tidy build vet assets assets-check
 
 assets:
 	npm ci
@@ -36,6 +37,12 @@ vet:
 
 test:
 	TEST_DATABASE_URL='$(TEST_DATABASE_URL)' go test ./...
+
+# Browser tests on a freshly seeded database; see "Browser tests" in README.md.
+e2e:
+	docker compose exec -T postgres dropdb -U track --if-exists --force '$(E2E_DATABASE_NAME)'
+	docker compose exec -T postgres createdb -U track '$(E2E_DATABASE_NAME)'
+	E2E_DATABASE_URL='postgres://track:track@localhost:$(POSTGRES_PORT)/$(E2E_DATABASE_NAME)?sslmode=disable' npx playwright test
 
 tidy:
 	go mod tidy

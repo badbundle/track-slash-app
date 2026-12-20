@@ -26,6 +26,7 @@ func main() {
 	name := flag.String("name", envOr("SEED_NAME", "Demo User"), "display name for the seeded user")
 	projectPrefix := flag.String("project-prefix", envOr("SEED_PROJECT_PREFIX", "DEMO"), "1-6 char project key prefix")
 	applyMigrations := flag.Bool("migrate", envBool("SEED_MIGRATE", true), "apply migrations before seeding")
+	scale := flag.Bool("scale", envBool("SEED_SCALE", false), "also seed a dense project and an empty one, for checking layouts at the edges")
 	flag.Parse()
 
 	cfg, err := config.Load()
@@ -53,14 +54,23 @@ func main() {
 		log.Fatalf("pg ping: %v", err)
 	}
 
-	summary, err := seed.Run(ctx, store.New(pool), seed.Options{
+	opts := seed.Options{
 		Username:      *username,
 		Password:      *password,
 		Name:          *name,
 		ProjectPrefix: *projectPrefix,
-	})
+	}
+	st := store.New(pool)
+	summary, err := seed.Run(ctx, st, opts)
 	if err != nil {
 		log.Fatalf("seed: %v", err)
+	}
+	if *scale {
+		scaled, err := seed.RunScale(ctx, st, pool, opts)
+		if err != nil {
+			log.Fatalf("seed scale: %v", err)
+		}
+		summary.Projects = append(summary.Projects, scaled.Dense, scaled.Empty)
 	}
 
 	printSummary(summary)

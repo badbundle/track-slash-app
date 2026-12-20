@@ -3,6 +3,12 @@
 tmp/
 data/storage/
 node_modules/
+# Binaries from a local go build ./cmd/...
+/seed
+/trackd
+playwright-report/
+playwright/.auth/
+test-results/
 
 # iOS app
 ios/**/.build/

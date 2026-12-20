@@ -27,6 +27,7 @@ type httpEnv struct {
 	srv           *server.Server
 	ts            *httptest.Server
 	pool          *pgxpool.Pool
+	dbURL         string
 	store         *store.Store
 	projectID     uuid.UUID
 	projKey       string
@@ -80,7 +81,7 @@ func newHTTPEnvWithOptions(t *testing.T, options server.Options) *httpEnv {
 	}
 
 	return &httpEnv{
-		ctx: ctx, srv: srv, ts: ts, pool: db.Pool, store: s, projectID: proj.ID, projKey: key, ownerUsername: admin.Username,
+		ctx: ctx, srv: srv, ts: ts, pool: db.Pool, dbURL: db.URL, store: s, projectID: proj.ID, projKey: key, ownerUsername: admin.Username,
 		adminID: admin.ID, authToken: token.RawToken,
 	}
 }

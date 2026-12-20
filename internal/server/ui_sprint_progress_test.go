@@ -159,3 +159,38 @@ func TestUIInsightThinTicks(t *testing.T) {
 		t.Fatalf("four ticks = %+v", four)
 	}
 }
+
+// The board follows the project's changes, with the reader's filters, while
+// nothing on it is being edited. A sprint being edited or an issue being
+// added keeps its form as it is.
+func TestUISprintPanelLiveRefresh(t *testing.T) {
+	t.Parallel()
+	projectID := uuid.New()
+	project := model.Project{ID: projectID, OwnerUsername: "owner", Key: "TRACK", Name: "Track Slash"}
+	sprint := model.Sprint{ID: uuid.New(), Ref: "sprint-4", Name: "Current", Status: model.SprintStatusActive}
+	refresh := uiProjectSprintPanelPath(project, uiIssueListQuery{Statuses: []model.Status{model.StatusTodo}})
+	render := func(data *uiProjectPanelData) string {
+		t.Helper()
+		var buf bytes.Buffer
+		if err := uiTemplates.ExecuteTemplate(&buf, "project-panel-sprint", data); err != nil {
+			t.Fatalf("ExecuteTemplate: %v", err)
+		}
+		return buf.String()
+	}
+	live := `<section data-live-refresh data-live-entities="issue sprint issue_tag issue_tag_link sprint_attachment project" data-project-id="` +
+		projectID.String() + `" data-refresh-url="/owner/projects/TRACK/sprint/panel?status=todo" class="py-6">`
+	for name, data := range map[string]*uiProjectPanelData{
+		"board":     {Project: project, ActiveSprint: &sprint, SprintRefreshURL: refresh},
+		"no sprint": {Project: project, SprintRefreshURL: refresh},
+	} {
+		if body := render(data); !strings.Contains(body, live) {
+			t.Fatalf("%s: live section missing %q: %s", name, live, body)
+		}
+	}
+	for _, action := range []string{"edit", "add-issue", "error"} {
+		body := render(&uiProjectPanelData{Project: project, ActiveSprint: &sprint, SprintRefreshURL: refresh, ActiveSprintAction: action})
+		if strings.Contains(body, "data-live-refresh") {
+			t.Fatalf("%s: board followed changes while a form was open", action)
+		}
+	}
+}
