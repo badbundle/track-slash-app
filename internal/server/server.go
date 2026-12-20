@@ -259,6 +259,7 @@ func (s *Server) Router() http.Handler {
 
 			r.Get("/me", s.getMe)
 			r.Get("/me/inbox", s.listInbox)
+			r.Get("/search", s.search)
 			r.Post("/me/profile-image", s.createMyProfileImage)
 			r.Delete("/me/profile-image", s.deleteMyProfileImage)
 			r.Patch("/me/settings", s.updateMySettings)
@@ -325,6 +326,7 @@ func (s *Server) Router() http.Handler {
 					r.Get("/insights", s.getProjectInsights)
 					r.Get("/timeline", s.getProjectTimeline)
 					r.Get("/progress", s.getProjectProgress)
+					r.Get("/search", s.searchProject)
 					r.Get("/github/connections", s.listGitHubConnections)
 					r.Post("/github/connections", s.connectGitHubRepository)
 					r.Delete("/github/connections/{connectionID}", s.disconnectGitHubRepository)
