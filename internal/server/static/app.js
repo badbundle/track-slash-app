@@ -2065,6 +2065,44 @@
   });
   // The history snapshot is markup, which drops what a person has answered on
   // a form step. Write the live values into the markup so Back shows them.
+  // Back and Forward bring a page back where it was left. htmx restores only
+  // the window's scroll, and the page scrolls inside the main column, so each
+  // page's offset is kept per URL for this tab and put back on restore, and
+  // focus moves to the page's heading so keyboard and screen reader users
+  // know where they landed.
+  const scrollKey = "track-scroll";
+  const pageScroller = () => document.querySelector("[data-main-scroll]") || mainContent;
+  const readScrollOffsets = () => {
+    try {
+      return JSON.parse(window.sessionStorage.getItem(scrollKey) || "{}") || {};
+    } catch (_) {
+      return {};
+    }
+  };
+  const rememberScrollOffset = () => {
+    const scroller = pageScroller();
+    if (!scroller) return;
+    const offsets = readScrollOffsets();
+    offsets[window.location.pathname + window.location.search] = scroller.scrollTop;
+    const keys = Object.keys(offsets);
+    // Keep the list short; only recent pages are reachable with Back.
+    keys.slice(0, Math.max(0, keys.length - 50)).forEach((key) => delete offsets[key]);
+    try {
+      window.sessionStorage.setItem(scrollKey, JSON.stringify(offsets));
+    } catch (_) {}
+  };
+  const restorePagePosition = () => {
+    const scroller = pageScroller();
+    const offset = readScrollOffsets()[window.location.pathname + window.location.search];
+    if (scroller && typeof offset === "number") scroller.scrollTop = offset;
+    const heading = mainContent && mainContent.querySelector("h1");
+    if (heading instanceof HTMLElement) {
+      if (!heading.hasAttribute("tabindex")) heading.setAttribute("tabindex", "-1");
+      heading.focus({ preventScroll: true });
+    }
+  };
+  window.addEventListener("pagehide", rememberScrollOffset);
+  document.body.addEventListener("htmx:beforeHistorySave", rememberScrollOffset);
   document.body.addEventListener("htmx:beforeHistorySave", () => {
     const panel = (mainContent || document).querySelector("[data-form-panel]");
     if (!panel) return;
@@ -2082,6 +2120,7 @@
     // The tooltip's control may be gone, and no pointerout will say so.
     hideAppTooltip();
     setUpContent(mainContent || document);
+    restorePagePosition();
   });
   // The Inbox count in the sidebar is refreshed once a minute while the page
   // is visible, and when the tab is shown again, so a form that arrives while
@@ -2103,6 +2142,11 @@
   });
   const setUpPage = () => {
     setUpContent();
+    // A Back or Forward that missed htmx's history cache reloads the page.
+    const navigation = window.performance && window.performance.getEntriesByType
+      ? window.performance.getEntriesByType("navigation")[0]
+      : null;
+    if (navigation && navigation.type === "back_forward") restorePagePosition();
     focusClientModal(document.querySelector("[data-client-modal]:not(.hidden)"));
   };
   if (document.readyState === "loading") {

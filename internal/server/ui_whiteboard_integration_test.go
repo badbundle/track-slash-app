@@ -33,7 +33,7 @@ func TestUIWhiteboardWriterLifecycle(t *testing.T) {
 		"No whiteboard pages yet", ">New page</a>", `aria-label="New whiteboard page"`,
 		// The project header keeps every action a writer has on other tabs.
 		`aria-label="New issue"`, `aria-label="Edit project name"`, `aria-label="Favorite project"`,
-		`aria-current="page" class="hidden lg:inline-flex`,
+		`aria-current="page" class="hidden xl:inline-flex`,
 	} {
 		if !strings.Contains(body, want) {
 			t.Fatalf("empty whiteboard missing %q: %s", want, body)
