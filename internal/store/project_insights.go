@@ -36,6 +36,15 @@ type ProjectInsightsParams struct {
 	IncludePrivate bool
 }
 
+// ActiveSprintBurnupParams selects a project's active sprint burn-up.
+type ActiveSprintBurnupParams struct {
+	ProjectID uuid.UUID
+	// IncludePrivate counts private issues too; see ListIssuesParams.
+	IncludePrivate bool
+	// Now is the end of the burn-up. Zero means the current time.
+	Now time.Time
+}
+
 type insightPeriod struct {
 	Start time.Time
 	End   time.Time
@@ -101,6 +110,38 @@ func (s *Store) GetProjectInsights(ctx context.Context, p ProjectInsightsParams)
 	})
 	if err != nil {
 		return model.ProjectInsights{}, err
+	}
+	return out, nil
+}
+
+// GetActiveSprintBurnup returns the burn-up of the project's active sprint, or
+// nil when no sprint is active; it never falls back to a completed sprint.
+// It counts every issue the viewer may see, not only those a board lists, and
+// reads in one read-only transaction.
+func (s *Store) GetActiveSprintBurnup(ctx context.Context, p ActiveSprintBurnupParams) (*model.ProjectInsightSprintBurnup, error) {
+	now := p.Now.UTC()
+	if p.Now.IsZero() {
+		now = time.Now().UTC()
+	}
+	var out *model.ProjectInsightSprintBurnup
+	// The bare `return err` paths are defensive: only a database failure
+	// reaches them.
+	err := pgx.BeginTxFunc(ctx, s.db, pgx.TxOptions{IsoLevel: pgx.RepeatableRead, AccessMode: pgx.ReadOnly}, func(tx pgx.Tx) error {
+		var sprintID uuid.UUID
+		err := tx.QueryRow(ctx, `
+			SELECT id FROM sprints WHERE project_id = $1 AND status = 'active' AND deleted_at IS NULL
+		`, p.ProjectID).Scan(&sprintID)
+		if isNoRows(err) {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		out, err = insightSprintBurnup(ctx, tx, p.ProjectID, sprintID, now, p.IncludePrivate)
+		return err
+	})
+	if err != nil {
+		return nil, err
 	}
 	return out, nil
 }
@@ -582,6 +623,15 @@ func insightSprintBurnup(ctx context.Context, tx pgx.Tx, projectID, sprintID uui
 	burnup.Start = startDay
 	burnup.End = endDay
 	burnup.Days = int(endDay.Sub(startDay).Hours() / 24)
+	// The scope comparison needs an active sprint, a recorded start, exact
+	// memberships and a window that still holds the start day. Completing a
+	// sprint ends every remaining membership, so "now" means nothing after it.
+	if sprint.Status == model.SprintStatusActive && startedAt != nil && !estimated && startDay.Equal(insightDayStart(*startedAt)) {
+		burnup.ScopeChange, err = insightSprintScopeChange(ctx, tx, projectID, sprintID, *startedAt, includePrivate)
+		if err != nil {
+			return nil, err
+		}
+	}
 	if len(periods) == 0 {
 		return burnup, nil
 	}
@@ -622,6 +672,54 @@ func insightSprintBurnup(ctx context.Context, tx pgx.Tx, projectID, sprintID uui
 		return nil, err
 	}
 	return burnup, nil
+}
+
+// insightSprintScopeChange compares a sprint's in-scope issues at the instant
+// it started ($3) with its in-scope issues now. An issue is in scope while it
+// is to do, in progress or done; its status at the start comes from the same
+// history the burn-up uses. Moving an issue out of the sprint and back in
+// leaves it in neither Added nor Removed.
+func insightSprintScopeChange(ctx context.Context, tx pgx.Tx, projectID, sprintID uuid.UUID, startedAt time.Time, includePrivate bool) (*model.ProjectInsightSprintScopeChange, error) {
+	var out model.ProjectInsightSprintScopeChange
+	if err := tx.QueryRow(ctx, `
+		WITH `+insightIssueHistoryCTE(includePrivate)+`,
+		members_at_start AS (
+			SELECT DISTINCT m.issue_id
+			FROM sprint_issue_memberships m
+			JOIN live_issues li ON li.id = m.issue_id
+			WHERE m.sprint_id = $2
+			  AND m.added_at <= $3
+			  AND (m.removed_at IS NULL OR m.removed_at > $3)
+		),
+		members_now AS (
+			SELECT DISTINCT m.issue_id
+			FROM sprint_issue_memberships m
+			JOIN live_issues li ON li.id = m.issue_id
+			WHERE m.sprint_id = $2 AND m.removed_at IS NULL
+		),
+		committed AS (
+			SELECT a.issue_id
+			FROM members_at_start a
+			JOIN status_intervals si
+			  ON si.issue_id = a.issue_id
+			 AND si.valid_from <= $3
+			 AND (si.valid_to IS NULL OR si.valid_to > $3)
+			WHERE si.status IN ('todo', 'in_progress', 'done')
+		)
+		SELECT
+			(SELECT count(*) FROM committed)::INT,
+			(SELECT count(*)
+			 FROM members_now n
+			 JOIN status_intervals si ON si.issue_id = n.issue_id AND si.valid_to IS NULL
+			 WHERE si.status IN ('todo', 'in_progress', 'done')
+			   AND NOT EXISTS (SELECT 1 FROM members_at_start a WHERE a.issue_id = n.issue_id))::INT,
+			(SELECT count(*)
+			 FROM committed c
+			 WHERE NOT EXISTS (SELECT 1 FROM members_now n WHERE n.issue_id = c.issue_id))::INT
+	`, projectID, sprintID, startedAt).Scan(&out.Committed, &out.Added, &out.Removed); err != nil {
+		return nil, err
+	}
+	return &out, nil
 }
 
 // insightSprintPeriods lays a sprint out in whole UTC days, from the day it
