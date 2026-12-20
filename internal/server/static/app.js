@@ -1832,6 +1832,7 @@
   };
   const showFinderResults = (html) => {
     finderResults.innerHTML = html;
+    finderInput.setAttribute("aria-expanded", finderResults.querySelector('[role="listbox"]') ? "true" : "false");
     finderOptions().forEach((option, i) => { option.id = `finder-option-${i}`; });
     if (window.htmx) window.htmx.process(finderResults);
     createIcons();
@@ -1866,10 +1867,17 @@
       credentials: "same-origin",
       signal: controller.signal,
     }).then((response) => {
+      // A session that ran out answers with htmx's redirect to sign in;
+      // follow it rather than show an empty palette.
+      const redirect = response.headers.get("HX-Redirect");
+      if (redirect) {
+        window.location.assign(redirect);
+        return null;
+      }
       if (!response.ok) throw new Error(`search ${response.status}`);
       return response.text();
     }).then((html) => {
-      if (sequence === finderSequence) showFinderResults(html);
+      if (html !== null && sequence === finderSequence) showFinderResults(html);
     }).catch((err) => {
       if (err && err.name === "AbortError") return;
       if (sequence === finderSequence) showFinderError();
@@ -1896,6 +1904,7 @@
     finderInput.placeholder = finderSignedIn || !scoped ? "Search projects and issues" : `Search ${finderContext.key}`;
     finderInput.value = "";
     finderResults.innerHTML = "";
+    finderInput.setAttribute("aria-expanded", "false");
     finderDialog.showModal();
     finderInput.focus();
     runFinderSearch();
@@ -1918,7 +1927,8 @@
       if (event.defaultPrevented || event.isComposing) return;
       const key = event.key;
       if ((key === "k" || key === "K") && (finderMac ? event.metaKey : event.ctrlKey) && !event.altKey && !event.shiftKey) {
-        if (!finderAvailable()) return;
+        // Like /, the shortcut leaves an open modal or sidebar alone.
+        if (!finderAvailable() || (!finderDialog.open && (document.querySelector("[data-client-modal]:not(.hidden)") || mobileSidebarOpen))) return;
         event.preventDefault();
         if (finderDialog.open) {
           finderInput.focus();

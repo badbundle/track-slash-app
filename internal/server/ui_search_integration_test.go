@@ -85,7 +85,7 @@ func TestUISearchTriggerIsOneLinkOutsideMain(t *testing.T) {
 		`<dialog id="search-palette"`:       1,
 		`data-finder-shortcut`:              1,
 		`<div data-main-scroll`:             1,
-		`md:[&>section>:first-child]:pr-12`: 1,
+		`<main id="main" hx-history-elt class="min-w-0">`: 1,
 	} {
 		if got := strings.Count(me, marker); got != want {
 			t.Fatalf("/me has %d of %q, want %d", got, marker, want)

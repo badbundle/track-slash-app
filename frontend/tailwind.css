@@ -23,6 +23,15 @@
 /* Search controls carry display utilities, which would otherwise beat the
    hidden attribute app.js sets on them. */
 [data-finder-open][hidden], [data-finder-shortcut][hidden], [data-finder-scope][hidden] { display: none; }
+/* The page's first row leaves room for the search link beside the title, but
+   only while the link shows: a signed-out visitor sees it on public project
+   pages alone, and app.js hides it after a navigation elsewhere. */
+@media (min-width: 768px) {
+  [data-main-scroll]:has(> [data-finder-page] [data-finder-trigger]:not([hidden])) > #main > section > :first-child { padding-right: 3rem; }
+}
+@media (min-width: 1024px) {
+  [data-main-scroll]:has(> [data-finder-page] [data-finder-trigger]:not([hidden])) > #main > section > :first-child { padding-right: 18rem; }
+}
 .collapsed-only { display: none; }
 body, [data-mobile-sidebar] { height: 100vh; }
 [data-mobile-sidebar] { visibility: hidden; transform: translateX(-100%); }
