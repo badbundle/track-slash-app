@@ -1621,7 +1621,14 @@
     tooltip.replaceChildren(...nodes);
     // Only a pinned tooltip has links, and only then does it take the
     // pointer (has-[a]:pointer-events-auto); a hover tooltip must not catch
-    // the pointer it follows.
+    // the pointer it follows. The live region speaks every tooltip, so its
+    // layer stays hidden from assistive tech, except while it holds links
+    // that keyboard focus can reach.
+    const layer = tooltip.closest("svg");
+    if (layer) {
+      if (links) layer.removeAttribute("aria-hidden");
+      else layer.setAttribute("aria-hidden", "true");
+    }
     if (links && window.htmx) window.htmx.process(tooltip);
     const fraction = insightFraction(state, index);
     const percent = `${insightCoord(fraction * 100)}%`;
@@ -1811,6 +1818,12 @@
       if (!state.pinned) hideInsight(chart);
     });
     plot.addEventListener("keydown", (event) => {
+      // Keys on a pinned tooltip's link belong to the link: Enter follows
+      // it. Only Escape still lets go of the pin, from the plot.
+      if (event.target !== plot) {
+        if (event.key !== "Escape") return;
+        plot.focus();
+      }
       const current = state.index ?? state.last;
       let next = null;
       if (event.key === "ArrowLeft") next = current - 1;
