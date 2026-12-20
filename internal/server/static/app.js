@@ -2079,11 +2079,28 @@
       return {};
     }
   };
-  const rememberScrollOffset = () => {
+  const pagePath = (href) => {
+    try {
+      const url = new URL(href, window.location.href);
+      return url.pathname + url.search;
+    } catch (_) {
+      return window.location.pathname + window.location.search;
+    }
+  };
+  const rememberScrollOffset = (event) => {
     const scroller = pageScroller();
     if (!scroller) return;
+    // On Back and Forward htmx saves the page being left after the address
+    // has already changed, so its own record of that page's path names it;
+    // the address would file this offset under the page being restored.
+    const path = event && event.detail && typeof event.detail.path === "string"
+      ? pagePath(event.detail.path)
+      : window.location.pathname + window.location.search;
     const offsets = readScrollOffsets();
-    offsets[window.location.pathname + window.location.search] = scroller.scrollTop;
+    // Re-adding moves the page to the end, so the pruning below drops the
+    // pages visited longest ago rather than one visited again and again.
+    delete offsets[path];
+    offsets[path] = scroller.scrollTop;
     const keys = Object.keys(offsets);
     // Keep the list short; only recent pages are reachable with Back.
     keys.slice(0, Math.max(0, keys.length - 50)).forEach((key) => delete offsets[key]);
