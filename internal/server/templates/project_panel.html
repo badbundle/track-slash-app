@@ -1,6 +1,6 @@
 {{define "project-panel"}}
 <section data-sidebar-view="project" data-sidebar-project-id="{{.Project.ID}}" data-finder-scope="{{projectSearch .Project}}" data-finder-key="{{.Project.Key}}" class="mx-auto max-w-6xl px-4 py-4 sm:px-6 sm:py-6">
-  <div id="project-breadcrumb">{{template "breadcrumb" (projectBreadcrumb .Project .View .OwnerCrumb)}}</div>
+  <div id="project-breadcrumb">{{if .InsightIssues}}{{template "breadcrumb" (insightIssuesBreadcrumb .InsightIssues .OwnerCrumb)}}{{else}}{{template "breadcrumb" (projectBreadcrumb .Project .View .OwnerCrumb)}}{{end}}</div>
   <header class="rounded-lg border border-slate-200 bg-white px-4 pt-4 dark:border-slate-800 dark:bg-slate-900 sm:px-5 sm:pt-5">
     <div class="grid grid-cols-[minmax(0,1fr)_auto] items-start gap-3">
       <div class="flex min-w-0 items-start gap-3">
@@ -126,7 +126,7 @@
     {{else if eq .View "changelog"}}
     {{template "project-panel-changelog" .}}
     {{else if eq .View "insights"}}
-    {{template "project-panel-insights" .Insights}}
+    {{if .InsightIssues}}{{template "project-panel-insight-issues" .InsightIssues}}{{else}}{{template "project-panel-insights" .Insights}}{{end}}
     {{else if eq .View "timeline"}}
     {{template "project-panel-timeline" .Timeline}}
     {{else if eq .View "forms"}}

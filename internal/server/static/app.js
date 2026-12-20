@@ -1488,7 +1488,7 @@
     series.forEach((item) => (item.values || []).forEach((value, index) => {
       if (value !== null && value !== undefined && index > last) last = index;
     }));
-    state = { data: { ...data, labels, series }, hidden: new Set(), index: null, last, armedPoint: null };
+    state = { data: { ...data, labels, series }, hidden: new Set(), index: null, last, armedPoint: null, pinned: false, dragging: null };
     insightChartStates.set(chart, state);
     return state;
   };
@@ -1497,8 +1497,27 @@
     const node = template?.content.firstElementChild?.cloneNode(true);
     return node instanceof HTMLElement ? node : document.createElement("p");
   };
-  const insightTooltipRow = (swatch, value, label) => {
-    const row = insightTemplate("row");
+  // A pinned point's counts open the issues behind them: the server names,
+  // per series, the statuses it counts and, per point, the day it ends.
+  const insightDrillHref = (state, key, index, panel = false) => {
+    const drill = state.data.drill;
+    const statuses = drill && drill.series ? drill.series[key] : "";
+    const day = drill && Array.isArray(drill.dates) ? drill.dates[index] : "";
+    if (!drill || !drill.path || !statuses || !day) return "";
+    const params = new URLSearchParams({ status: statuses, as_of: day });
+    if (drill.sprint) params.set("sprint", drill.sprint);
+    if (drill.range) params.set("range", drill.range);
+    return `${drill.path}${panel ? "/panel" : ""}?${params.toString()}`;
+  };
+  const insightTooltipRow = (swatch, value, label, href = "") => {
+    const row = insightTemplate(href ? "link" : "row");
+    if (row instanceof HTMLAnchorElement && href) {
+      row.setAttribute("href", href);
+      row.setAttribute("hx-get", href.replace("?", "/panel?"));
+      row.setAttribute("hx-target", "#main");
+      row.setAttribute("data-scroll-top", "");
+      row.setAttribute("hx-push-url", href);
+    }
     const key = row.querySelector("[data-key]");
     if (key) key.classList.add(...String(swatch || "").split(/\s+/).filter(Boolean));
     const valueNode = row.querySelector("[data-value]");
@@ -1531,8 +1550,30 @@
     box.setAttribute("x", String(Math.round(left)));
     box.setAttribute("y", String(Math.round(top)));
   };
+  // A pin is written onto the chart's markup as well, so a history snapshot
+  // keeps it and Back brings the chart back pinned where it was.
+  // Reset shows once anything differs from the default view: the server
+  // marks a range or sprint, and a pin or a hidden series shows it here.
+  const syncInsightReset = (chart) => {
+    const reset = chart.closest("[data-project-insights]")?.querySelector("[data-insight-reset]");
+    if (!reset || !reset.hidden) return;
+    const changed = chart.hasAttribute("data-insight-pin") || insightState(chart).hidden.size > 0;
+    if (changed) reset.hidden = false;
+  };
+  const setInsightPin = (chart, index) => {
+    const state = insightState(chart);
+    state.pinned = index !== null;
+    if (index === null) {
+      chart.removeAttribute("data-insight-pin");
+    } else {
+      chart.setAttribute("data-insight-pin", String(index));
+    }
+    syncInsightReset(chart);
+  };
   const hideInsight = (chart) => {
     const state = insightState(chart);
+    setInsightPin(chart, null);
+    state.dragging = null;
     state.index = null;
     state.armedPoint = null;
     chart.querySelector("[data-insight-tooltip-box]")?.classList.add("hidden");
@@ -1548,15 +1589,27 @@
     index = Math.max(0, Math.min(state.last, index));
     state.index = index;
     const { data } = state;
+    if (state.pinned) {
+      chart.setAttribute("data-insight-pin", String(index));
+      syncInsightReset(chart);
+    }
     const title = insightTemplate("title");
     title.textContent = data.labels[index] || "";
-    const nodes = [title];
     const spoken = [title.textContent];
+    if (state.pinned) {
+      title.textContent += " · pinned";
+      spoken.push("pinned");
+    }
+    const nodes = [title];
     const visible = insightVisibleSeries(state);
+    let links = false;
     visible.forEach((item) => {
       const raw = item.values?.[index];
       const text = item.text?.[index] || (raw === null || raw === undefined ? "–" : insightNumber(raw));
-      nodes.push(insightTooltipRow(item.swatch, text, item.label));
+      // Zero has nothing behind it to list.
+      const href = state.pinned && typeof raw === "number" && raw > 0 ? insightDrillHref(state, item.key, index) : "";
+      if (href) links = true;
+      nodes.push(insightTooltipRow(item.swatch, text, item.label, href));
       spoken.push(`${item.label} ${text}`);
     });
     (data.details || []).forEach((detail) => {
@@ -1566,6 +1619,17 @@
       spoken.push(node.textContent);
     });
     tooltip.replaceChildren(...nodes);
+    // Only a pinned tooltip has links, and only then does it take the
+    // pointer (has-[a]:pointer-events-auto); a hover tooltip must not catch
+    // the pointer it follows. The live region speaks every tooltip, so its
+    // layer stays hidden from assistive tech, except while it holds links
+    // that keyboard focus can reach.
+    const layer = tooltip.closest("svg");
+    if (layer) {
+      if (links) layer.removeAttribute("aria-hidden");
+      else layer.setAttribute("aria-hidden", "true");
+    }
+    if (links && window.htmx) window.htmx.process(tooltip);
     const fraction = insightFraction(state, index);
     const percent = `${insightCoord(fraction * 100)}%`;
     const crosshair = chart.querySelector("[data-insight-crosshair]");
@@ -1679,6 +1743,7 @@
     chart.querySelectorAll(`[data-series="${CSS.escape(key)}"]`).forEach((element) => element.classList.toggle("hidden", !show));
     restackInsightAreas(chart);
     if (state.index !== null) showInsightIndex(chart, state.index);
+    syncInsightReset(chart);
   };
   // A set rather than a marker attribute: a history snapshot keeps the chart's
   // attributes but not its listeners, so a restored chart must count as new.
@@ -1717,42 +1782,91 @@
       });
       return;
     }
-    const track = (event) => showInsightIndex(chart, insightIndexAt(chart, event.clientX));
-    plot.addEventListener("pointermove", track);
-    plot.addEventListener("pointerdown", track);
+    // Hover follows the pointer until a click or tap pins the cursor; then
+    // only a drag moves it. On touch the plot pans vertically (touch-pan-y),
+    // so a horizontal drag scrubs and a vertical one still scrolls the page.
+    plot.addEventListener("pointerdown", (event) => {
+      // A drill-down link in the pinned tooltip takes its own click.
+      if (event.button !== 0 || (event.target instanceof Element && event.target.closest("a[href]"))) return;
+      state.dragging = event.pointerId;
+      try {
+        plot.setPointerCapture(event.pointerId);
+      } catch (_) {}
+      state.pinned = true;
+      showInsightIndex(chart, insightIndexAt(chart, event.clientX), true);
+    });
+    plot.addEventListener("pointermove", (event) => {
+      if (state.dragging === event.pointerId || (!state.pinned && event.pointerType === "mouse")) {
+        showInsightIndex(chart, insightIndexAt(chart, event.clientX));
+      }
+    });
+    const endDrag = (event) => {
+      if (state.dragging !== event.pointerId) return;
+      state.dragging = null;
+      // Say where the drag ended, not every step on the way.
+      if (state.index !== null) showInsightIndex(chart, state.index, true);
+    };
+    plot.addEventListener("pointerup", endDrag);
+    plot.addEventListener("pointercancel", endDrag);
     plot.addEventListener("pointerleave", (event) => {
-      if (event.pointerType === "mouse" && document.activeElement !== plot) hideInsight(chart);
+      if (event.pointerType === "mouse" && !state.pinned && document.activeElement !== plot) hideInsight(chart);
     });
     plot.addEventListener("focus", () => {
-      const state = insightState(chart);
       showInsightIndex(chart, state.index ?? state.last, true);
     });
-    plot.addEventListener("blur", () => hideInsight(chart));
+    plot.addEventListener("blur", () => {
+      if (!state.pinned) hideInsight(chart);
+    });
     plot.addEventListener("keydown", (event) => {
-      const state = insightState(chart);
+      // Keys on a pinned tooltip's link belong to the link: Enter follows
+      // it. Only Escape still lets go of the pin, from the plot.
+      if (event.target !== plot) {
+        if (event.key !== "Escape") return;
+        plot.focus();
+      }
       const current = state.index ?? state.last;
       let next = null;
       if (event.key === "ArrowLeft") next = current - 1;
       if (event.key === "ArrowRight") next = current + 1;
       if (event.key === "Home") next = 0;
       if (event.key === "End") next = state.last;
+      if (event.key === "Enter" || event.key === " ") {
+        // Pinning from the keyboard puts the tooltip's issue links next in
+        // the tab order.
+        event.preventDefault();
+        state.pinned = true;
+        showInsightIndex(chart, current, true);
+        return;
+      }
       if (event.key === "Escape") {
-        hideInsight(chart);
+        // Escape lets go of a pin and returns to the latest point.
+        event.preventDefault();
+        setInsightPin(chart, null);
+        showInsightIndex(chart, state.last, true);
         return;
       }
       if (next === null) return;
       event.preventDefault();
       showInsightIndex(chart, next, true);
     });
+    // A chart restored by Back comes back pinned where it was left.
+    const pinned = chart.getAttribute("data-insight-pin");
+    if (pinned !== null && Number.isInteger(Number(pinned))) {
+      setInsightPin(chart, Number(pinned));
+      showInsightIndex(chart, Number(pinned));
+    }
   };
   const initInsightCharts = (root = document) => {
     if (root instanceof Element && root.matches("[data-insight-chart]")) initInsightChart(root);
     root.querySelectorAll("[data-insight-chart]").forEach(initInsightChart);
   };
+  // A press anywhere else lets go of a pinned chart, and on touch also hides
+  // a chart's cursor.
   document.addEventListener("pointerdown", (event) => {
-    if (event.pointerType === "mouse" || !(event.target instanceof Element)) return;
+    if (!(event.target instanceof Element)) return;
     document.querySelectorAll("[data-insight-chart]").forEach((chart) => {
-      if (readyInsightCharts.has(chart) && !chart.contains(event.target)) hideInsight(chart);
+      if (!readyInsightCharts.has(chart) || chart.contains(event.target)) return;
+      if (event.pointerType !== "mouse" || insightState(chart).pinned) hideInsight(chart);
     });
   });
   // Search. One palette dialog serves the whole page: the trigger beside the
@@ -2085,6 +2199,16 @@
     if (incoming.dataset.formStep !== current.dataset.formStep) event.preventDefault();
   });
   document.body.addEventListener("htmx:oobAfterSwap", () => createIcons());
+  // A link marked data-scroll-top opens its page at the top, as a full
+  // navigation would; a drill-down from a chart low on Insights would
+  // otherwise land part way down the list. Only the main scroller moves:
+  // scrollIntoView would also shift the page under the phone app bar.
+  document.body.addEventListener("htmx:afterSwap", (event) => {
+    const source = event.detail && event.detail.requestConfig && event.detail.requestConfig.elt;
+    if (!(source instanceof Element) || !source.hasAttribute("data-scroll-top")) return;
+    const scroller = document.querySelector("[data-main-scroll]") || mainContent;
+    if (scroller) scroller.scrollTop = 0;
+  });
   document.body.addEventListener("htmx:afterSwap", (event) => {
     restoreIssueListControls(event.target);
     setUpContent(event.target);

@@ -287,6 +287,8 @@ func (s *Server) mountUIRoutes(r chi.Router) {
 		r.Get("/{owner}/projects/{key}/changelog/page", s.uiProjectChangelogPage)
 		r.Get("/{owner}/projects/{key}/insights", func(w http.ResponseWriter, r *http.Request) { s.uiProjectWorkPage(w, r, "insights") })
 		r.Get("/{owner}/projects/{key}/insights/panel", func(w http.ResponseWriter, r *http.Request) { s.uiProjectWorkPanel(w, r, "insights") })
+		r.Get("/{owner}/projects/{key}/insights/issues", func(w http.ResponseWriter, r *http.Request) { s.uiProjectWorkPage(w, r, "insight-issues") })
+		r.Get("/{owner}/projects/{key}/insights/issues/panel", func(w http.ResponseWriter, r *http.Request) { s.uiProjectWorkPanel(w, r, "insight-issues") })
 		r.Get("/{owner}/projects/{key}/timeline", func(w http.ResponseWriter, r *http.Request) { s.uiProjectWorkPage(w, r, "timeline") })
 		r.Get("/{owner}/projects/{key}/timeline/panel", func(w http.ResponseWriter, r *http.Request) { s.uiProjectWorkPanel(w, r, "timeline") })
 		r.Get("/{owner}/projects/{key}/backlog", func(w http.ResponseWriter, r *http.Request) { s.uiProjectLegacyBacklog(w, r, false) })

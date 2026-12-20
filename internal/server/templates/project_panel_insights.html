@@ -1,7 +1,10 @@
 {{define "project-panel-insights"}}
 <section class="py-6" data-project-insights>
   <div class="flex flex-wrap items-center justify-between gap-3">
-    {{template "range-control" (rangeControl "Date range" .RangeOptions)}}
+    <div class="flex flex-wrap items-center gap-2">
+      {{template "range-control" (rangeControl "Date range" .RangeOptions)}}
+      <a href="{{.Reset.Href}}" hx-get="{{.Reset.HXGet}}" hx-target="#project-panel-tab-content" hx-select="#project-panel-tab-content" hx-select-oob="#project-breadcrumb,#project-tab-bar,#project-actions-menu,#project-favorite-action" hx-swap="outerHTML" hx-push-url="{{.Reset.Href}}" data-insight-reset {{if not .Customized}}hidden{{end}} class="inline-flex h-8 items-center gap-1.5 rounded-md border border-slate-200 bg-white px-2.5 text-xs font-medium text-slate-700 hover:bg-slate-50 focus:outline-none focus:ring-2 focus:ring-indigo-500 dark:border-slate-800 dark:bg-slate-950 dark:text-slate-200 dark:hover:bg-slate-800"><i data-lucide="rotate-ccw" class="h-3.5 w-3.5" aria-hidden="true"></i>Reset</a>
+    </div>
     <p class="text-xs text-slate-500 dark:text-slate-400">{{.PeriodLabel}} · deleted issues excluded</p>
   </div>
   <div class="mt-4 grid gap-6 lg:grid-cols-2">
@@ -17,6 +20,7 @@
 {{define "insight-tooltip-templates"}}
 <template data-insight-tooltip-title><p class="font-medium text-slate-900 dark:text-slate-100"></p></template>
 <template data-insight-tooltip-row><p class="mt-1 flex items-center gap-2"><span data-key class="h-0.5 w-3 shrink-0 rounded-full"></span><span data-value class="font-semibold tabular-nums text-slate-900 dark:text-slate-100"></span><span data-label class="text-slate-500 dark:text-slate-400"></span></p></template>
+<template data-insight-tooltip-link><a class="mt-1 -mx-1 flex items-center gap-2 rounded px-1 hover:bg-slate-100 focus:outline-none focus:ring-2 focus:ring-indigo-500 dark:hover:bg-slate-800"><span data-key class="h-0.5 w-3 shrink-0 rounded-full"></span><span data-value class="font-semibold tabular-nums text-indigo-700 underline decoration-indigo-300 underline-offset-2 dark:text-indigo-300 dark:decoration-indigo-700"></span><span data-label class="text-slate-500 dark:text-slate-400"></span></a></template>
 <template data-insight-tooltip-detail><p class="mt-1 text-slate-500 dark:text-slate-400"></p></template>
 {{end}}
 
@@ -44,8 +48,8 @@
           </thead>
           <tbody class="divide-y divide-slate-100 dark:divide-slate-800">
             {{range .Table.Rows}}
-            {{$href := .Href}}
-            <tr>{{range $i, $cell := .Cells}}{{if eq $i 0}}<th scope="row" class="whitespace-nowrap px-3 py-1.5 text-left font-medium text-slate-700 dark:text-slate-300">{{if $href}}<a href="{{$href}}" class="hover:underline">{{template "issue-key" $cell}}</a>{{else}}{{$cell}}{{end}}</th>{{else if lt $i $.Table.LeftColumns}}<td class="max-w-[16rem] truncate px-3 py-1.5 text-left text-slate-700 dark:text-slate-300">{{$cell}}</td>{{else}}<td class="whitespace-nowrap px-3 py-1.5 text-right tabular-nums text-slate-700 dark:text-slate-300">{{$cell}}</td>{{end}}{{end}}</tr>
+            {{$href := .Href}}{{$links := .Links}}
+            <tr>{{range $i, $cell := .Cells}}{{if eq $i 0}}<th scope="row" class="whitespace-nowrap px-3 py-1.5 text-left font-medium text-slate-700 dark:text-slate-300">{{if $href}}<a href="{{$href}}" class="hover:underline">{{template "issue-key" $cell}}</a>{{else}}{{$cell}}{{end}}</th>{{else if lt $i $.Table.LeftColumns}}<td class="max-w-[16rem] truncate px-3 py-1.5 text-left text-slate-700 dark:text-slate-300">{{$cell}}</td>{{else}}<td class="whitespace-nowrap px-3 py-1.5 text-right tabular-nums text-slate-700 dark:text-slate-300">{{$link := false}}{{if $links}}{{$link = index $links $i}}{{end}}{{with $link}}<a href="{{.Href}}" hx-get="{{.HXGet}}" hx-target="#main" data-scroll-top hx-push-url="{{.Href}}" data-insight-table-link class="font-medium text-indigo-700 underline decoration-indigo-300 underline-offset-2 hover:text-indigo-600 focus:outline-none focus:ring-2 focus:ring-indigo-500 dark:text-indigo-300 dark:decoration-indigo-700">{{$cell}}</a>{{else}}{{$cell}}{{end}}</td>{{end}}{{end}}</tr>
             {{end}}
           </tbody>
         </table>
@@ -87,7 +91,7 @@
   <div class="{{if .Compact}}pt-3{{else}}px-4 py-4{{end}}">
     {{if .Stats}}
     <dl class="flex flex-wrap gap-x-6 gap-y-2">
-      {{range .Stats}}<div><dt class="text-xs text-slate-500 dark:text-slate-400">{{.Label}}</dt><dd class="text-lg font-semibold leading-7 text-slate-900 dark:text-slate-100">{{.Value}}</dd></div>{{end}}
+      {{range .Stats}}{{$value := .Value}}<div><dt class="text-xs text-slate-500 dark:text-slate-400">{{.Label}}</dt><dd class="text-lg font-semibold leading-7 text-slate-900 dark:text-slate-100">{{with .Link}}<a href="{{.Href}}" hx-get="{{.HXGet}}" hx-target="#main" data-scroll-top hx-push-url="{{.Href}}" data-insight-stat-link class="rounded underline decoration-slate-300 decoration-2 underline-offset-4 hover:text-indigo-700 hover:decoration-indigo-400 focus:outline-none focus:ring-2 focus:ring-indigo-500 dark:decoration-slate-600 dark:hover:text-indigo-300">{{$value}}</a>{{else}}{{.Value}}{{end}}</dd></div>{{end}}
     </dl>
     {{end}}
     {{if .Empty}}
@@ -135,7 +139,7 @@
         {{end}}
         <svg aria-hidden="true" class="pointer-events-none absolute inset-0 z-10 h-full w-full overflow-visible">
           <foreignObject data-insight-tooltip-box x="0" y="0" width="260" height="320" overflow="visible" class="hidden">
-            <div data-insight-tooltip class="w-max max-w-[15rem] rounded-md border border-slate-200 bg-white px-2.5 py-2 text-xs shadow-lg dark:border-slate-700 dark:bg-slate-950"></div>
+            <div data-insight-tooltip class="has-[a]:pointer-events-auto w-max max-w-[15rem] rounded-md border border-slate-200 bg-white px-2.5 py-2 text-xs shadow-lg dark:border-slate-700 dark:bg-slate-950"></div>
           </foreignObject>
         </svg>
       </div>
@@ -156,5 +160,41 @@
     {{template "insight-chart-table" .}}
     {{end}}
   </div>
+</section>
+{{end}}
+
+{{define "project-panel-insight-issues"}}
+<section class="py-6" data-insight-issues>
+  <a href="{{.Back.Href}}" hx-get="{{.Back.HXGet}}" hx-target="#main" data-scroll-top hx-push-url="{{.Back.Href}}" data-insight-issues-back class="inline-flex items-center gap-1.5 rounded text-sm font-medium text-slate-600 hover:text-slate-900 focus:outline-none focus:ring-2 focus:ring-indigo-500 dark:text-slate-300 dark:hover:text-slate-100"><i data-lucide="arrow-left" class="h-4 w-4" aria-hidden="true"></i>Back to Insights</a>
+  <div class="mt-4 flex flex-wrap items-start justify-between gap-3">
+    <div class="min-w-0">
+      <div class="flex min-w-0 flex-wrap items-center gap-2">
+        <h2 class="text-sm font-semibold uppercase text-slate-500 dark:text-slate-400">{{.Title}}</h2>
+        {{template "count-badge" .Total}}
+        {{if .SprintRef}}{{template "sprint-ref" .SprintRef}}{{with .Sprint}}{{if .Name}}<span class="min-w-0 truncate text-sm text-slate-600 dark:text-slate-300">{{.Name}}</span>{{end}}{{end}}{{end}}
+      </div>
+      <p data-insight-issues-when class="mt-1 text-xs leading-5 text-slate-500 dark:text-slate-400"><span class="font-medium text-slate-700 dark:text-slate-200">{{.When}}</span>{{if .StatusText}} · {{.StatusText}}{{end}} · sub-issues included, as in the chart</p>
+    </div>
+    {{with .Now}}<a href="{{.Href}}" hx-get="{{.HXGet}}" hx-target="#main" data-scroll-top hx-push-url="{{.Href}}" data-insight-issues-now class="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-md border border-slate-200 bg-white px-3 text-xs font-medium text-slate-700 hover:bg-slate-50 focus:outline-none focus:ring-2 focus:ring-indigo-500 dark:border-slate-800 dark:bg-slate-950 dark:text-slate-200 dark:hover:bg-slate-800"><i data-lucide="clock" class="h-3.5 w-3.5" aria-hidden="true"></i>Show now</a>{{end}}
+  </div>
+  {{if .Historical}}
+  <p data-insight-issues-historical class="mt-3 flex items-start gap-2 rounded-md border border-slate-200 bg-slate-50 px-3 py-2 text-xs leading-5 text-slate-600 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-300"><i data-lucide="history" class="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden="true"></i><span>Issues are picked by their status at that time. Each row shows the issue as it is now, so its status may have moved on.</span></p>
+  {{end}}
+  <div class="mt-3">
+    {{if .Issues}}
+    {{template "issue-list" .Issues}}
+    {{else}}
+    <div class="rounded-lg border border-dashed border-slate-300 bg-white px-4 py-6 text-sm text-slate-500 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-400">{{if .Total}}No issues on this page.{{else}}No issues were counted at this point.{{end}}</div>
+    {{end}}
+  </div>
+  {{if or .Prev .Next}}
+  <nav aria-label="Pages" class="mt-3 flex flex-wrap items-center justify-between gap-3 text-xs text-slate-500 dark:text-slate-400">
+    <span data-insight-issues-summary>{{.Summary}}</span>
+    <span class="flex items-center gap-2">
+      {{with .Prev}}<a href="{{.Href}}" hx-get="{{.HXGet}}" hx-target="#main" data-scroll-top hx-push-url="{{.Href}}" class="inline-flex h-8 items-center gap-1.5 rounded-md border border-slate-200 bg-white px-3 font-medium text-slate-700 hover:bg-slate-50 focus:outline-none focus:ring-2 focus:ring-indigo-500 dark:border-slate-800 dark:bg-slate-950 dark:text-slate-200 dark:hover:bg-slate-800"><i data-lucide="chevron-left" class="h-3.5 w-3.5" aria-hidden="true"></i>Previous</a>{{end}}
+      {{with .Next}}<a href="{{.Href}}" hx-get="{{.HXGet}}" hx-target="#main" data-scroll-top hx-push-url="{{.Href}}" class="inline-flex h-8 items-center gap-1.5 rounded-md border border-slate-200 bg-white px-3 font-medium text-slate-700 hover:bg-slate-50 focus:outline-none focus:ring-2 focus:ring-indigo-500 dark:border-slate-800 dark:bg-slate-950 dark:text-slate-200 dark:hover:bg-slate-800">Next<i data-lucide="chevron-right" class="h-3.5 w-3.5" aria-hidden="true"></i></a>{{end}}
+    </span>
+  </nav>
+  {{end}}
 </section>
 {{end}}

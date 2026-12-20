@@ -606,6 +606,7 @@ type uiProjectPanelData struct {
 	ChangelogPage                   uiProjectChangelogPageData
 	ProjectStats                    model.ProjectStats
 	Insights                        *uiProjectInsightsData
+	InsightIssues                   *uiInsightIssuesData
 	Timeline                        *uiProjectTimelineData
 	Forms                           *uiProjectFormsData
 	// CanReadMembersOnly shows the Forms menu item, which is the members'.
