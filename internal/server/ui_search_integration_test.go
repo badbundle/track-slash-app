@@ -80,11 +80,11 @@ func TestUISearchTriggerIsOneLinkOutsideMain(t *testing.T) {
 
 	me := e.uiGet(t, "/me", token)
 	for marker, want := range map[string]int{
-		`data-finder-trigger`:               1,
-		`data-finder-app-bar-trigger`:       1,
-		`<dialog id="search-palette"`:       1,
-		`data-finder-shortcut`:              1,
-		`<div data-main-scroll`:             1,
+		`data-finder-trigger`:                             1,
+		`data-finder-app-bar-trigger`:                     1,
+		`<dialog id="search-palette"`:                     1,
+		`data-finder-shortcut`:                            1,
+		`<div data-main-scroll`:                           1,
 		`<main id="main" hx-history-elt class="min-w-0">`: 1,
 	} {
 		if got := strings.Count(me, marker); got != want {
