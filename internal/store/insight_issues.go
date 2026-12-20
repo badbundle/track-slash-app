@@ -68,7 +68,9 @@ func (s *Store) ListInsightIssues(ctx context.Context, p InsightIssuesParams) (I
 
 	args := []any{p.ProjectID, p.At.UTC(), statuses}
 	sprintFilter := ""
+	issues := insightAllIssues
 	if p.SprintID != nil {
+		issues = insightSprintIssuesSQL("$4")
 		args = append(args, *p.SprintID)
 		sprintFilter = `
 		  AND EXISTS (
@@ -79,7 +81,7 @@ func (s *Store) ListInsightIssues(ctx context.Context, p InsightIssuesParams) (I
 		  )`
 	}
 	matched := `
-		WITH ` + insightIssueHistoryCTE(p.IncludePrivate) + `
+		WITH ` + insightIssueHistoryCTE(p.IncludePrivate, issues) + `
 		SELECT si.issue_id
 		FROM status_intervals si
 		WHERE si.valid_from < $2
