@@ -1227,8 +1227,15 @@ func TestUIShellMainLetsTheBrandBackdropShowThrough(t *testing.T) {
 	if err := uiTemplates.ExecuteTemplate(&buf, "shell", uiShellData{User: model.User{Username: "demo"}}); err != nil {
 		t.Fatalf("render shell: %v", err)
 	}
-	if !strings.Contains(buf.String(), `<main id="main" hx-history-elt class="min-w-0 flex-1 overflow-x-hidden overflow-y-auto">`) {
-		t.Fatalf("#main should have no background of its own: %s", buf.String())
+	// The scroller wraps #main so the search trigger can sit outside the
+	// history element; neither paints a background.
+	for _, want := range []string{
+		`<div data-main-scroll class="relative min-w-0 flex-1 overflow-x-hidden overflow-y-auto">`,
+		`<main id="main" hx-history-elt class="min-w-0">`,
+	} {
+		if !strings.Contains(buf.String(), want) {
+			t.Fatalf("#main and its scroller should have no background of their own, missing %q: %s", want, buf.String())
+		}
 	}
 }
 

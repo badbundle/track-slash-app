@@ -181,6 +181,7 @@ var uiTemplates = template.Must(template.New("ui").Funcs(template.FuncMap{
 	"projectPanel":                   uiProjectPanelPath,
 	"projectHome":                    uiProjectHomePath,
 	"projectHomePanel":               uiProjectHomePanelPath,
+	"projectSearch":                  uiProjectSearchPath,
 	"projectSprint":                  uiProjectSprintPath,
 	"projectSprintActivate":          uiProjectSprintActivatePath,
 	"projectSprintComplete":          uiProjectSprintCompletePath,
