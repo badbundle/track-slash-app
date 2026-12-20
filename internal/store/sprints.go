@@ -348,6 +348,55 @@ func (s *Store) CountSprintSnapshotIssuesByStatus(ctx context.Context, p CountSp
 	return out, nil
 }
 
+type CountSprintIssuesByStatusParams struct {
+	ProjectID uuid.UUID
+	SprintIDs []uuid.UUID
+	// IncludePrivate counts private issues too; see ListIssuesParams.
+	IncludePrivate bool
+}
+
+// CountSprintIssuesByStatus counts the live issues each sprint holds now, by
+// status. Only top-level issues join a sprint, so a sprint's sub-issues are
+// never in its counts. A sprint with no issues has no entry.
+func (s *Store) CountSprintIssuesByStatus(ctx context.Context, p CountSprintIssuesByStatusParams) (map[uuid.UUID]model.ProjectIssueStatusCounts, error) {
+	out := make(map[uuid.UUID]model.ProjectIssueStatusCounts, len(p.SprintIDs))
+	if len(p.SprintIDs) == 0 {
+		return out, nil
+	}
+	// The error returns below are defensive: only a database failure
+	// reaches them.
+	rows, err := s.db.Query(ctx, `
+		SELECT
+			i.sprint_id,
+			COUNT(*)::INT,
+			(COUNT(*) FILTER (WHERE i.status = 'todo'))::INT,
+			(COUNT(*) FILTER (WHERE i.status = 'in_progress'))::INT,
+			(COUNT(*) FILTER (WHERE i.status = 'done'))::INT,
+			(COUNT(*) FILTER (WHERE i.status = 'closed'))::INT
+		FROM issues i
+		WHERE i.project_id = $1 AND i.sprint_id = ANY($2)
+		  AND i.parent_issue_id IS NULL AND i.deleted_at IS NULL
+		  AND ($3 OR NOT i.private)
+		GROUP BY i.sprint_id
+	`, p.ProjectID, p.SprintIDs, p.IncludePrivate)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var sprintID uuid.UUID
+		var counts model.ProjectIssueStatusCounts
+		if err := rows.Scan(&sprintID, &counts.Total, &counts.Todo, &counts.InProgress, &counts.Done, &counts.Closed); err != nil {
+			return nil, err
+		}
+		out[sprintID] = counts
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 // ListSprintSnapshotIssues returns the current issue records for the immutable
 // membership captured when a sprint completed. Soft-deleted issues remain in
 // the history for members, because deleting an issue does not erase its sprint

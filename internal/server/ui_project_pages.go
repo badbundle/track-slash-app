@@ -633,6 +633,17 @@ func (s *Server) uiBuildProjectPanel(ctx context.Context, r *http.Request, proje
 			return panel, nil
 		}
 		panel.ActiveSprint = &activeSprints[0]
+		// The header counts the whole sprint, whatever the board's filters
+		// show and however many issues it lists.
+		activeCounts, err := s.store.CountSprintIssuesByStatus(ctx, store.CountSprintIssuesByStatusParams{
+			ProjectID:      projectID,
+			SprintIDs:      []uuid.UUID{panel.ActiveSprint.ID},
+			IncludePrivate: permissions.CanReadMembersOnly,
+		})
+		if err != nil {
+			return nil, err
+		}
+		panel.ActiveSprintIssueCounts = activeCounts[panel.ActiveSprint.ID]
 		burnup, err := s.store.GetActiveSprintBurnup(ctx, store.ActiveSprintBurnupParams{
 			ProjectID:      projectID,
 			IncludePrivate: permissions.CanReadMembersOnly,
@@ -718,6 +729,18 @@ func (s *Server) uiBuildProjectPanel(ctx context.Context, r *http.Request, proje
 		}
 		panel.PlannedHasMore = plannedHasMore
 		panel.PlannedSprints = make([]uiPlannedSprint, 0, len(planned))
+		plannedIDs := make([]uuid.UUID, 0, len(planned))
+		for _, sprint := range planned {
+			plannedIDs = append(plannedIDs, sprint.ID)
+		}
+		plannedCounts, err := s.store.CountSprintIssuesByStatus(ctx, store.CountSprintIssuesByStatusParams{
+			ProjectID:      projectID,
+			SprintIDs:      plannedIDs,
+			IncludePrivate: permissions.CanReadMembersOnly,
+		})
+		if err != nil {
+			return nil, err
+		}
 		for _, sprint := range planned {
 			attachments, _, err := s.store.ListSprintAttachments(ctx, store.ListSprintAttachmentsParams{
 				SprintID: sprint.ID,
@@ -744,6 +767,7 @@ func (s *Server) uiBuildProjectPanel(ctx context.Context, r *http.Request, proje
 				Sprint:          sprint,
 				Issues:          issueItems,
 				HasMore:         issuesHasMore,
+				IssueCounts:     plannedCounts[sprint.ID],
 				AttachmentCount: len(attachments),
 				DescriptionHTML: renderSprintDescriptionMarkdown(project, sprint, attachments),
 			})

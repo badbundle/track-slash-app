@@ -200,6 +200,7 @@ type uiPlannedSprint struct {
 	Sprint              model.Sprint
 	Issues              []uiIssueItem
 	HasMore             bool
+	IssueCounts         model.ProjectIssueStatusCounts
 	AttachmentCount     int
 	DescriptionExpanded bool
 	DescriptionHTML     template.HTML
@@ -584,6 +585,7 @@ type uiProjectPanelData struct {
 	ClearAssigneeHXPush             string
 	ActiveSprint                    *model.Sprint
 	SprintRefreshURL                string
+	ActiveSprintIssueCounts         model.ProjectIssueStatusCounts
 	SprintProgress                  *uiSprintProgressData
 	ActiveSprintDescription         uiSprintDescriptionData
 	ActiveSprintAction              string
