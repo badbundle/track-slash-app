@@ -19,7 +19,7 @@ Use this as lightweight product/design memory alongside `MANIFESTO.md` and `COMP
 
 ## Search
 
-- One search, reached the same way everywhere: the field at the top right of every page, beside the title (an icon between `md` and `lg`), the labelled `Search` button in the phone app bar, `⌘K` or `Ctrl+K`, and `/` outside a text field. Collapsing the sidebar leaves it in place. There is never a second field on the page; the results page's own field takes `/` instead.
+- One search, reached the same way everywhere: the field at the top right of every page, beside the breadcrumb or above the title, whose actions stay at the right edge below it (an icon between `md` and `lg`), the labelled `Search` button in the phone app bar, `⌘K` or `Ctrl+K`, and `/` outside a text field. Collapsing the sidebar leaves it in place. There is never a second field on the page; the results page's own field takes `/` instead.
 - It opens one palette: full screen on phones, a centred panel on wider screens. It shows recent issues before anything is typed, then projects and issues as you type, with arrow keys, Enter and Escape, and puts focus back where it was. Enter before the latest results arrive opens the first of those results, never a stale one.
 - On a project page the palette says so: `Search in All projects | KEY`, with All projects first and the project's own matches ranked first. A signed-out visitor on a public project searches that project alone.
 - An exact issue key (`KEY-12`, or `12` inside a project) ranks first, then titles and project names. A public project someone only opened by link is searched only from that project's own pages, never from anywhere else, and private issues stay with members.

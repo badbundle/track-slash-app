@@ -56,3 +56,32 @@ for (const colorScheme of ["light", "dark"]) {
     });
   }
 }
+
+// The header search sits at the top right on wide screens. A page that opens
+// with its title and actions starts below it, so the actions stay at the
+// right edge; a breadcrumb sits beside it instead.
+test.describe("header search room", () => {
+  const box = (locator) => locator.evaluate((el) => {
+    const r = el.getBoundingClientRect();
+    return { left: r.left, right: r.right, top: r.top, bottom: r.bottom };
+  });
+
+  for (const width of [768, 1024, 1280]) {
+    test(`title actions keep the right edge at ${width} px`, async ({ page }) => {
+      await page.setViewportSize({ width, height: 800 });
+      await page.goto("/projects");
+      const search = await box(page.locator("[data-finder-trigger]"));
+      const header = await box(page.locator("#main > section > header").first());
+      const action = await box(page.getByRole("link", { name: "New project" }));
+      expect(Math.abs(action.right - header.right), "actions end at the header's right edge").toBeLessThanOrEqual(1);
+      expect(Math.abs(search.right - header.right), "search lines up with the header's right edge").toBeLessThanOrEqual(1);
+      expect(header.top, "the header starts below the search").toBeGreaterThanOrEqual(search.bottom + 8);
+
+      await page.goto(`${dense}/sprint`);
+      const crumbs = await box(page.getByRole("navigation", { name: "Breadcrumb" }));
+      const sprintSearch = await box(page.locator("[data-finder-trigger]"));
+      expect(crumbs.top, "the breadcrumb sits beside the search").toBeLessThan(sprintSearch.bottom);
+      expect(crumbs.right, "the breadcrumb stays clear of the search").toBeLessThanOrEqual(sprintSearch.left);
+    });
+  }
+});

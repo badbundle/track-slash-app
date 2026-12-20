@@ -23,14 +23,17 @@
 /* Search controls carry display utilities, which would otherwise beat the
    hidden attribute app.js sets on them. */
 [data-finder-open][hidden], [data-finder-shortcut][hidden], [data-finder-scope][hidden] { display: none; }
-/* The page's first row leaves room for the search link beside the title, but
+/* The page's first row leaves room for the search link at the top right, but
    only while the link shows: a signed-out visitor sees it on public project
-   pages alone, and app.js hides it after a navigation elsewhere. */
+   pages alone, and app.js hides it after a navigation elsewhere. A breadcrumb
+   sits beside the link. Any other first row (a title with its actions, or a
+   card) starts below the link instead, so its actions stay at the right edge. */
 @media (min-width: 768px) {
-  [data-main-scroll]:has(> [data-finder-page] [data-finder-trigger]:not([hidden])) > #main > section > :first-child { padding-right: 3rem; }
+  [data-main-scroll]:has(> [data-finder-page] [data-finder-trigger]:not([hidden])) > #main > section > :first-child:is(nav[aria-label="Breadcrumb"], #project-breadcrumb) { padding-right: 3rem; }
+  [data-main-scroll]:has(> [data-finder-page] [data-finder-trigger]:not([hidden])) > #main > section > :first-child:not(nav[aria-label="Breadcrumb"], #project-breadcrumb) { margin-top: 2.5rem; }
 }
 @media (min-width: 1024px) {
-  [data-main-scroll]:has(> [data-finder-page] [data-finder-trigger]:not([hidden])) > #main > section > :first-child { padding-right: 18rem; }
+  [data-main-scroll]:has(> [data-finder-page] [data-finder-trigger]:not([hidden])) > #main > section > :first-child:is(nav[aria-label="Breadcrumb"], #project-breadcrumb) { padding-right: 18rem; }
 }
 .collapsed-only { display: none; }
 body, [data-mobile-sidebar] { height: 100vh; }
