@@ -41,6 +41,7 @@ func TestUIProjectPanelRendersPlannedAndAllViews(t *testing.T) {
 			Project:         project,
 			Sprint:          sprint,
 			DescriptionHTML: renderSprintDescriptionMarkdown(project, sprint, nil),
+			IssueCounts:     model.ProjectIssueStatusCounts{Total: 2, Todo: 1, Done: 1},
 			Issues: []uiIssueItem{
 				{Issue: model.Issue{ID: uuid.MustParse("adbf2723-a44d-4b43-a3d0-e12276fa59c0"), ProjectID: projectID, OwnerUsername: "bradley", ProjectKey: "TRACK", Identifier: "TRACK-10", Title: "First planned issue", Status: model.StatusTodo}, Project: project},
 				{Issue: model.Issue{ID: uuid.MustParse("af63e70c-bf9d-4f80-999d-df145379ec6d"), ProjectID: projectID, OwnerUsername: "bradley", ProjectKey: "TRACK", Identifier: "TRACK-11", Title: "Second planned issue", Status: model.StatusDone}, Project: project},
@@ -71,7 +72,7 @@ func TestUIProjectPanelRendersPlannedAndAllViews(t *testing.T) {
 		}
 	}
 	requireInlineCount(t, body, "Planned", 1)
-	requireInlineCountText(t, body, "First Planned Sprint", "2 Issues")
+	requireSprintCountBadge(t, body, "First Planned Sprint", "1 open · 1 done")
 	if got := strings.Count(body, `data-sprint-ref`); got != 1 {
 		t.Fatalf("planned sprint ref badges = %d, want 1: %s", got, body)
 	}

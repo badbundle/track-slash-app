@@ -1129,17 +1129,18 @@ func TestUIProjectPanelRendersAssigneeFilterAndSprintGoal(t *testing.T) {
 
 	var buf bytes.Buffer
 	err := uiTemplates.ExecuteTemplate(&buf, "project-panel", &uiProjectPanelData{
-		CanWrite:             true,
-		Project:              project,
-		View:                 "sprint",
-		ProjectTabs:          uiProjectTabs(project, "sprint", selected),
-		AssigneeFilters:      assigneeFilters,
-		AssigneeFilterActive: true,
-		ClearAssigneeHref:    clearAssigneeHref,
-		ClearAssigneeHXGet:   clearAssigneeHXGet,
-		ClearAssigneeHXPush:  clearAssigneeHref,
-		SprintControls:       uiProjectSprintIssueControls(project, sprintQuery, nil, assigneeFilters, true, clearAssigneeHref, clearAssigneeHXGet, clearAssigneeHref),
-		ActiveSprint:         &activeSprint,
+		CanWrite:                true,
+		Project:                 project,
+		View:                    "sprint",
+		ProjectTabs:             uiProjectTabs(project, "sprint", selected),
+		AssigneeFilters:         assigneeFilters,
+		AssigneeFilterActive:    true,
+		ClearAssigneeHref:       clearAssigneeHref,
+		ClearAssigneeHXGet:      clearAssigneeHXGet,
+		ClearAssigneeHXPush:     clearAssigneeHref,
+		SprintControls:          uiProjectSprintIssueControls(project, sprintQuery, nil, assigneeFilters, true, clearAssigneeHref, clearAssigneeHXGet, clearAssigneeHref),
+		ActiveSprint:            &activeSprint,
+		ActiveSprintIssueCounts: model.ProjectIssueStatusCounts{Total: 2, Todo: 1, InProgress: 1},
 		ActiveSprintDescription: uiSprintDescriptionData{
 			Project:         project,
 			Sprint:          activeSprint,
@@ -1209,7 +1210,7 @@ func TestUIProjectPanelRendersAssigneeFilterAndSprintGoal(t *testing.T) {
 			t.Fatalf("project work tabs should not preserve sprint assignee filter %q: %s", notWant, body)
 		}
 	}
-	requireInlineCountText(t, body, "Sprint", "2 Issues")
+	requireSprintCountBadge(t, body, "Sprint", "2 open")
 	requireInlineCount(t, body, "To do", 1)
 	requireInlineCount(t, body, "In progress", 1)
 	requireInlineCount(t, body, "Done", 0)

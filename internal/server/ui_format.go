@@ -1160,20 +1160,41 @@ func uiLinkedIssueProgress(links []uiIssueLinkItem) uiSubIssueProgressData {
 	return out
 }
 
-func uiIssueColumnCount(columns []uiIssueColumn) int {
-	total := 0
-	for _, column := range columns {
-		total += len(column.Issues)
-	}
-	return total
+// uiSprintIssueStatus is a sprint's count badge: its top-level issues as
+// open (to do or in progress), done and closed. Sub-issues never join a
+// sprint, so they are not counted.
+type uiSprintIssueStatus struct {
+	Open   int
+	Done   int
+	Closed int
 }
 
-func uiSprintIssueCount(count int) string {
-	label := "Issues"
-	if count == 1 {
-		label = "Issue"
+func uiSprintIssueStatusOf(counts model.ProjectIssueStatusCounts) uiSprintIssueStatus {
+	return uiSprintIssueStatus{Open: counts.Todo + counts.InProgress, Done: counts.Done, Closed: counts.Closed}
+}
+
+func (s uiSprintIssueStatus) parts(sep string) string {
+	if s.Open+s.Done+s.Closed == 0 {
+		return "0 issues"
 	}
-	return fmt.Sprintf("%d %s", count, label)
+	// Open always shows, so a sprint with nothing left reads "0 open".
+	parts := []string{fmt.Sprintf("%d open", s.Open)}
+	if s.Done > 0 {
+		parts = append(parts, fmt.Sprintf("%d done", s.Done))
+	}
+	if s.Closed > 0 {
+		parts = append(parts, fmt.Sprintf("%d closed", s.Closed))
+	}
+	return strings.Join(parts, sep)
+}
+
+// Text is the badge: "8 open · 2 done · 1 closed", "0 open · 6 done" or
+// "0 issues".
+func (s uiSprintIssueStatus) Text() string { return s.parts(" · ") }
+
+// Label is the badge for screen readers and its tooltip.
+func (s uiSprintIssueStatus) Label() string {
+	return "Top-level issues: " + s.parts(", ")
 }
 
 func uiPercent(part, total int) string {

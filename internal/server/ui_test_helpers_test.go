@@ -33,6 +33,20 @@ func requireInlineCountText(t *testing.T, body, heading, count string) {
 	}
 }
 
+// requireSprintCountBadge checks the sprint count badge that follows a
+// heading shows text.
+func requireSprintCountBadge(t *testing.T, body, heading, text string) {
+	t.Helper()
+	headingIndex := strings.Index(body, ">"+heading+"</h")
+	if headingIndex < 0 {
+		t.Fatalf("missing heading %q: %s", heading, body)
+	}
+	segment := body[headingIndex:min(headingIndex+900, len(body))]
+	if !strings.Contains(segment, `<span data-sprint-issue-count `) || !strings.Contains(segment, `<span aria-hidden="true">`+text+`</span>`) {
+		t.Fatalf("heading %q missing sprint count %q: %s", heading, text, body)
+	}
+}
+
 func sectionClassForHeading(t *testing.T, body, heading string) string {
 	t.Helper()
 	headingIndex := strings.Index(body, ">"+heading+"</h")

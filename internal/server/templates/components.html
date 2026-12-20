@@ -179,8 +179,11 @@
 <span class="inline-flex shrink-0 items-center rounded-md border border-slate-200 px-2 py-0.5 text-xs font-medium leading-4 text-slate-500 dark:border-slate-700 dark:text-slate-400">{{.}}</span>
 {{end}}
 
+{{/* A sprint's top-level issues by state, from sprintIssueStatus. The
+     visible text is "8 open · 2 done · 1 closed"; screen readers get it as
+     a sentence instead of the dots. */}}
 {{define "sprint-issue-count-badge"}}
-{{template "count-badge" (sprintIssueCount .)}}
+<span data-sprint-issue-count title="{{.Label}}" class="inline-flex shrink-0 items-center rounded-md border border-slate-200 px-2 py-0.5 text-xs font-medium leading-4 text-slate-500 tabular-nums dark:border-slate-700 dark:text-slate-400"><span class="sr-only">{{.Label}}</span><span aria-hidden="true">{{.Text}}</span></span>
 {{end}}
 
 {{define "user-avatar"}}
