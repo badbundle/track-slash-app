@@ -1488,7 +1488,7 @@
     series.forEach((item) => (item.values || []).forEach((value, index) => {
       if (value !== null && value !== undefined && index > last) last = index;
     }));
-    state = { data: { ...data, labels, series }, hidden: new Set(), index: null, last, armedPoint: null };
+    state = { data: { ...data, labels, series }, hidden: new Set(), index: null, last, armedPoint: null, pinned: false, dragging: null };
     insightChartStates.set(chart, state);
     return state;
   };
@@ -1531,8 +1531,21 @@
     box.setAttribute("x", String(Math.round(left)));
     box.setAttribute("y", String(Math.round(top)));
   };
+  // A pin is written onto the chart's markup as well, so a history snapshot
+  // keeps it and Back brings the chart back pinned where it was.
+  const setInsightPin = (chart, index) => {
+    const state = insightState(chart);
+    state.pinned = index !== null;
+    if (index === null) {
+      chart.removeAttribute("data-insight-pin");
+    } else {
+      chart.setAttribute("data-insight-pin", String(index));
+    }
+  };
   const hideInsight = (chart) => {
     const state = insightState(chart);
+    setInsightPin(chart, null);
+    state.dragging = null;
     state.index = null;
     state.armedPoint = null;
     chart.querySelector("[data-insight-tooltip-box]")?.classList.add("hidden");
@@ -1548,10 +1561,15 @@
     index = Math.max(0, Math.min(state.last, index));
     state.index = index;
     const { data } = state;
+    if (state.pinned) chart.setAttribute("data-insight-pin", String(index));
     const title = insightTemplate("title");
     title.textContent = data.labels[index] || "";
-    const nodes = [title];
     const spoken = [title.textContent];
+    if (state.pinned) {
+      title.textContent += " · pinned";
+      spoken.push("pinned");
+    }
+    const nodes = [title];
     const visible = insightVisibleSeries(state);
     visible.forEach((item) => {
       const raw = item.values?.[index];
@@ -1717,19 +1735,41 @@
       });
       return;
     }
-    const track = (event) => showInsightIndex(chart, insightIndexAt(chart, event.clientX));
-    plot.addEventListener("pointermove", track);
-    plot.addEventListener("pointerdown", track);
+    // Hover follows the pointer until a click or tap pins the cursor; then
+    // only a drag moves it. On touch the plot pans vertically (touch-pan-y),
+    // so a horizontal drag scrubs and a vertical one still scrolls the page.
+    plot.addEventListener("pointerdown", (event) => {
+      if (event.button !== 0) return;
+      state.dragging = event.pointerId;
+      try {
+        plot.setPointerCapture(event.pointerId);
+      } catch (_) {}
+      state.pinned = true;
+      showInsightIndex(chart, insightIndexAt(chart, event.clientX), true);
+    });
+    plot.addEventListener("pointermove", (event) => {
+      if (state.dragging === event.pointerId || (!state.pinned && event.pointerType === "mouse")) {
+        showInsightIndex(chart, insightIndexAt(chart, event.clientX));
+      }
+    });
+    const endDrag = (event) => {
+      if (state.dragging !== event.pointerId) return;
+      state.dragging = null;
+      // Say where the drag ended, not every step on the way.
+      if (state.index !== null) showInsightIndex(chart, state.index, true);
+    };
+    plot.addEventListener("pointerup", endDrag);
+    plot.addEventListener("pointercancel", endDrag);
     plot.addEventListener("pointerleave", (event) => {
-      if (event.pointerType === "mouse" && document.activeElement !== plot) hideInsight(chart);
+      if (event.pointerType === "mouse" && !state.pinned && document.activeElement !== plot) hideInsight(chart);
     });
     plot.addEventListener("focus", () => {
-      const state = insightState(chart);
       showInsightIndex(chart, state.index ?? state.last, true);
     });
-    plot.addEventListener("blur", () => hideInsight(chart));
+    plot.addEventListener("blur", () => {
+      if (!state.pinned) hideInsight(chart);
+    });
     plot.addEventListener("keydown", (event) => {
-      const state = insightState(chart);
       const current = state.index ?? state.last;
       let next = null;
       if (event.key === "ArrowLeft") next = current - 1;
@@ -1737,22 +1777,34 @@
       if (event.key === "Home") next = 0;
       if (event.key === "End") next = state.last;
       if (event.key === "Escape") {
-        hideInsight(chart);
+        // Escape lets go of a pin and returns to the latest point.
+        event.preventDefault();
+        setInsightPin(chart, null);
+        showInsightIndex(chart, state.last, true);
         return;
       }
       if (next === null) return;
       event.preventDefault();
       showInsightIndex(chart, next, true);
     });
+    // A chart restored by Back comes back pinned where it was left.
+    const pinned = chart.getAttribute("data-insight-pin");
+    if (pinned !== null && Number.isInteger(Number(pinned))) {
+      setInsightPin(chart, Number(pinned));
+      showInsightIndex(chart, Number(pinned));
+    }
   };
   const initInsightCharts = (root = document) => {
     if (root instanceof Element && root.matches("[data-insight-chart]")) initInsightChart(root);
     root.querySelectorAll("[data-insight-chart]").forEach(initInsightChart);
   };
+  // A press anywhere else lets go of a pinned chart, and on touch also hides
+  // a chart's cursor.
   document.addEventListener("pointerdown", (event) => {
-    if (event.pointerType === "mouse" || !(event.target instanceof Element)) return;
+    if (!(event.target instanceof Element)) return;
     document.querySelectorAll("[data-insight-chart]").forEach((chart) => {
-      if (readyInsightCharts.has(chart) && !chart.contains(event.target)) hideInsight(chart);
+      if (!readyInsightCharts.has(chart) || chart.contains(event.target)) return;
+      if (event.pointerType !== "mouse" || insightState(chart).pinned) hideInsight(chart);
     });
   });
   // Search. One palette dialog serves the whole page: the trigger beside the
