@@ -135,11 +135,19 @@ func (s *Server) runSearch(ctx context.Context, req searchRequest) (searchRespon
 			Match:   hit.Match,
 		})
 	}
-	if results.HasMoreIssues {
-		next := req.Offset + len(results.Issues)
-		resp.NextOffset = &next
-	}
+	resp.NextOffset = searchNextOffset(req.Offset, len(results.Issues), results.HasMoreIssues)
 	return resp, nil
+}
+
+// searchNextOffset is the offset of the next page, or nil when there is none
+// a caller may ask for: past store.SearchMaxIssueOffset the search refuses
+// the offset, so offering it would only lead to an error.
+func searchNextOffset(offset, returned int, more bool) *int {
+	next := offset + returned
+	if !more || returned == 0 || next > store.SearchMaxIssueOffset {
+		return nil
+	}
+	return &next
 }
 
 // parseSearchProjectParam reads owner/KEY, the way the project param names a
