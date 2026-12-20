@@ -1,9 +1,12 @@
 import { expect } from "@playwright/test";
+import { fileURLToPath } from "node:url";
 
 // The account and projects scripts/e2e-server.sh seeds.
 export const user = { username: "demo", password: "correct-horse-battery" };
 export const dense = "/demo/projects/DEMOLOAD";
 export const empty = "/demo/projects/DEMONONE";
+// The signed-in session e2e/auth.setup.mjs saves for every test to start from.
+export const authFile = fileURLToPath(new URL("../playwright/.auth/demo.json", import.meta.url));
 
 export async function logIn(page) {
   await page.goto("/login");

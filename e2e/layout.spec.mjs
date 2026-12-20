@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { dense, empty, logIn } from "./helpers.mjs";
+import { dense, empty } from "./helpers.mjs";
 
 // The project views on the busiest and the emptiest seeded project, at a
 // phone's width and a laptop's, in light and dark. Nothing may spill
@@ -34,7 +34,6 @@ for (const colorScheme of ["light", "dark"]) {
         page.on("console", (message) => {
           if (message.type() === "error") errors.push(message.text());
         });
-        await logIn(page);
         for (const [name, path] of views) {
           await test.step(name, async () => {
             await page.goto(path);

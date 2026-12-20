@@ -56,10 +56,16 @@ func RunScale(ctx context.Context, st *store.Store, db Execer, opts Options) (Sc
 	if err != nil {
 		return ScaleSummary{}, err
 	}
-	if empty, err = st.SetProjectSprintsEnabled(ctx, empty.ID, true); err != nil {
-		return ScaleSummary{}, err
+	out.Empty = ProjectSummary{Project: empty, CreatedProject: created}
+	// A project of that key the seed did not just make is left as it is.
+	if created {
+		if empty, err = st.SetProjectSprintsEnabled(ctx, empty.ID, true); err != nil {
+			return ScaleSummary{}, err
+		}
+		out.Empty.Project, out.Empty.Seeded = empty, true
+	} else {
+		out.Empty.ExistingContent = true
 	}
-	out.Empty = ProjectSummary{Project: empty, CreatedProject: created, Seeded: true}
 
 	dense, created, err := ensureProject(ctx, st, user.ID, projectDefinition{
 		Key:         opts.ProjectPrefix + "LOAD",

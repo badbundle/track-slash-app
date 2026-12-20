@@ -95,7 +95,8 @@ func TestSeedScaleAddsDenseAndEmptyProjects(t *testing.T) {
 	if err != nil {
 		t.Fatalf("second RunScale: %v", err)
 	}
-	if again.Dense.Seeded || !again.Dense.ExistingContent || again.Dense.CreatedProject || again.Empty.CreatedProject {
+	if again.Dense.Seeded || !again.Dense.ExistingContent || again.Dense.CreatedProject ||
+		again.Empty.Seeded || !again.Empty.ExistingContent || again.Empty.CreatedProject {
 		t.Fatalf("second run = %+v", again)
 	}
 }

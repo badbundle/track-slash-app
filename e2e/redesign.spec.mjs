@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { dense, logIn, mainScrollTop, markPage, pageWasKept, scrollMainTo } from "./helpers.mjs";
+import { authFile, dense, empty, mainScrollTop, markPage, pageWasKept, scrollMainTo } from "./helpers.mjs";
 
 // The reader's paths between the sprint board, its chart, Insights, search
 // and issues. Each way back has to return the reader to where they were:
@@ -29,18 +29,16 @@ test.beforeEach(async ({ page }) => {
   page.on("console", (message) => {
     if (message.type() === "error") pageErrors.push(message.text());
   });
-  await logIn(page);
 });
 test.afterEach(() => {
   expect(pageErrors).toEqual([]);
 });
 
-// Another session, signed in as the same person, sets the status of the
+// Another browser, signed in as the same person, sets the status of the
 // issue at href.
 async function setStatusElsewhere(browser, href, status) {
-  const other = await browser.newContext();
+  const other = await browser.newContext({ storageState: authFile });
   const page = await other.newPage();
-  await logIn(page);
   await page.goto(href);
   await page.getByRole("button", { name: /^Change status/ }).click();
   await page.getByRole("option", { name: status }).click();
@@ -48,15 +46,30 @@ async function setStatusElsewhere(browser, href, status) {
   await other.close();
 }
 
-// Opens the dense project's board and picks a card for another session to
+// Another browser turns sprints on or off for the project at path.
+async function setSprintsElsewhere(browser, path, enabled) {
+  const other = await browser.newContext({ storageState: authFile });
+  const page = await other.newPage();
+  await page.goto(`${path}/members`);
+  const form = page.locator("form[data-project-sprint-mode]");
+  await form.getByRole("checkbox", { name: /Enable sprints/ }).setChecked(enabled);
+  await form.getByRole("button", { name: "Save sprints" }).click();
+  await expect(page.locator(`form[data-project-sprint-mode="${enabled ? "enabled" : "disabled"}"]`)).toBeVisible();
+  await other.close();
+}
+
+const waitForLiveRefresh = (page, after = 0) =>
+  page.waitForFunction((n) => Number(document.body.dataset.liveRefreshes || 0) > n, after);
+
+// Opens the dense project's board and picks a card for another browser to
 // change: one still open is finished, and if none is, a finished one is
 // reopened, so reruns against the same database never run out.
 async function openBoard(page) {
-  // The board fetches itself once its socket is subscribed; wait for that
-  // before another session makes a change.
-  const subscribed = page.waitForResponse((res) => res.url().includes("/sprint/panel") && res.ok());
+  // The board fetches itself once its socket is subscribed. Wait until that
+  // refresh is in the page, so another browser's change comes after it and
+  // nothing below acts on markup about to be replaced.
   await page.goto(`${dense}/sprint`);
-  await subscribed;
+  await waitForLiveRefresh(page);
   const summary = page.locator("[data-sprint-progress-summary]");
   const done = async () => Number((await summary.textContent()).match(/^(\d+) of/)[1]);
   const cards = page.locator("[data-live-refresh] article");
@@ -148,7 +161,7 @@ test("Insights, then an issue, then Back", async ({ page }) => {
   expect(await mainScrollTop(page)).toBeLessThan(before + 5);
 });
 
-test("a change in another session updates the sprint chart's counts", async ({ page, browser }) => {
+test("a change in another browser updates the sprint chart's counts", async ({ page, browser }) => {
   const { done, href, status, change } = await openBoard(page);
   await markPage(page);
   const before = await done();
@@ -176,4 +189,21 @@ test("a live change waits while the reader has the board's filters open", async 
 
   await controls.locator(":scope > summary").click();
   await expect.poll(done).toBe(before + change);
+});
+
+// The board's view no longer exists once sprints are off, so the page moves
+// to the project's list in full rather than swapping that list into the
+// board's place under the old header.
+test("turning sprints off in another browser moves an open board to All", async ({ page, browser }) => {
+  await page.goto(`${empty}/sprint`);
+  await waitForLiveRefresh(page);
+  await markPage(page);
+  try {
+    await setSprintsElsewhere(browser, empty, false);
+    await expect(page).toHaveURL(new RegExp(`${empty}/all`));
+    expect(await pageWasKept(page)).toBe(false);
+    await expect(page.locator("[data-live-refresh]")).toHaveCount(0);
+  } finally {
+    await setSprintsElsewhere(browser, empty, true);
+  }
 });

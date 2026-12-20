@@ -126,7 +126,7 @@ make down
 
 ### Browser tests
 
-`e2e/` holds Playwright tests that drive a real server in headless Chromium: search, the sprint chart and Insights with their ways back, a change from another session reaching an open sprint board, and the project views on a dense and an empty project at phone and laptop widths in light and dark. Playwright starts `scripts/e2e-server.sh`, which seeds the database named by `E2E_DATABASE_URL` (it must start empty) with `go run ./cmd/seed -scale` and runs trackd on port 8931.
+`e2e/` holds Playwright tests that drive a real server in headless Chromium: search, the sprint chart and Insights with their ways back, a change from another browser reaching an open sprint board, sprints turned off under an open board, and the project views on a dense and an empty project at phone and laptop widths in light and dark. Playwright starts `scripts/e2e-server.sh`, which seeds the database named by `E2E_DATABASE_URL` (it must start empty) with `go run ./cmd/seed -scale` and runs trackd on port 8931. `e2e/auth.setup.mjs` signs in once and every test reuses that session, so a run stays under the login rate limit.
 
 ```sh
 npx playwright install chromium --only-shell   # once

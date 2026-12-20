@@ -7,6 +7,7 @@ node_modules/
 /seed
 /trackd
 playwright-report/
+playwright/.auth/
 test-results/
 
 # iOS app

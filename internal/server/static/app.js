@@ -1000,7 +1000,13 @@
   let liveSocket = null;
   let liveTopic = "";
   let liveReconnect = null;
+  let liveReconnectDelay = 1000;
   let liveRefreshTimer = null;
+  // The refresh in flight, if any: one at a time, so an older response never
+  // lands after a newer one.
+  let liveRefreshRequest = null;
+  // A hidden tab does not refresh; it does so once when it shows again.
+  let liveRefreshDeferred = "";
   const livePanel = () => document.querySelector("[data-live-refresh]");
   const closeLiveSocket = () => {
     if (liveReconnect) {
@@ -1013,6 +1019,7 @@
     }
     liveSocket = null;
     liveTopic = "";
+    liveRefreshDeferred = "";
   };
   // A refresh waits while the reader is in the middle of something it would
   // undo: typing in a field, an open menu or dialog, a pinned chart point, or
@@ -1026,35 +1033,107 @@
     return !!(active && panel.contains(active) && active.matches("input, textarea, select, [contenteditable]"));
   };
   // A focused link or button gets its focus back in the new markup, so a
-  // keyboard reader keeps their place on the board.
-  const liveFocusSelector = (panel) => {
+  // keyboard reader keeps their place on the board. It is found by its link,
+  // label or id, or else by where it sits in the section.
+  const liveFocusTarget = (panel) => {
     const active = document.activeElement;
-    if (!active || !panel.contains(active) || active === panel) return "";
-    const href = active.getAttribute("href");
-    if (href) return `[href="${window.CSS && CSS.escape ? CSS.escape(href) : href}"]`;
-    const label = active.getAttribute("aria-label");
-    if (label) return `[aria-label="${window.CSS && CSS.escape ? CSS.escape(label) : label}"]`;
-    return "";
+    if (!active || !panel.contains(active) || active === panel) return null;
+    const escape = (value) => (window.CSS && CSS.escape ? CSS.escape(value) : value);
+    for (const name of ["href", "aria-label", "id"]) {
+      const value = active.getAttribute(name);
+      if (value) return { selector: `[${name}="${escape(value)}"]` };
+    }
+    const path = [];
+    for (let node = active; node && node !== panel; node = node.parentElement) {
+      path.unshift(Array.prototype.indexOf.call(node.parentElement.children, node));
+    }
+    return { path, tag: active.tagName };
   };
+  const restoreLiveFocus = (panel, target) => {
+    if (!panel || !target) return;
+    let match = panel;
+    if (target.selector) {
+      match = panel.querySelector(target.selector);
+    } else {
+      target.path.forEach((index) => {
+        match = match ? match.children[index] : null;
+      });
+      if (match && match.tagName !== target.tag) match = null;
+    }
+    if (match && match !== panel) match.focus({ preventScroll: true });
+  };
+  // Where a refresh's response moves the page to, or "" when it stays: the
+  // panel sends HX-Push-Url when the view it asked for no longer applies,
+  // such as the board after sprints are turned off.
+  const liveRefreshMovedTo = (xhr) => {
+    if (!xhr) return "";
+    const pushed = xhr.getResponseHeader("HX-Push-Url") || xhr.getResponseHeader("HX-Replace-Url") || "";
+    if (!pushed || pushed === "false") return "";
+    const next = new URL(pushed, window.location.href);
+    if (next.pathname === window.location.pathname && next.search === window.location.search) return "";
+    return next.href;
+  };
+  // The reader may have started something while the refresh was in flight,
+  // so the checks run again just before the new markup goes in. A response
+  // that moves to another view, or has no live section, loads the page in
+  // full instead: swapping it into the section would lose the section and
+  // leave the header behind.
+  document.body.addEventListener("htmx:beforeSwap", (event) => {
+    const request = liveRefreshRequest;
+    const detail = event.detail || {};
+    if (!request || event.target !== request.panel || !detail.shouldSwap) return;
+    detail.shouldSwap = false;
+    if (liveRefreshBusy(request.panel)) {
+      request.again = true;
+      request.delay = 1000;
+      return;
+    }
+    const moved = liveRefreshMovedTo(detail.xhr);
+    if (moved) {
+      window.location.assign(moved);
+      return;
+    }
+    const response = new DOMParser().parseFromString(String(detail.serverResponse || ""), "text/html");
+    if (!response.querySelector("[data-live-refresh]")) {
+      window.location.reload();
+      return;
+    }
+    request.focus = liveFocusTarget(request.panel);
+    request.swapped = true;
+    detail.shouldSwap = true;
+  });
   const refreshLivePanel = (projectID) => {
     const panel = livePanel();
     if (!panel || panel.dataset.projectId !== projectID || !panel.dataset.refreshUrl || !window.htmx) return;
+    if (document.hidden) {
+      liveRefreshDeferred = projectID;
+      return;
+    }
+    if (liveRefreshRequest && Date.now() - liveRefreshRequest.startedAt < 10000) {
+      liveRefreshRequest.again = true;
+      return;
+    }
     if (liveRefreshBusy(panel)) {
       scheduleLiveRefresh(projectID, 1000);
       return;
     }
-    const focus = liveFocusSelector(panel);
+    const request = { panel, startedAt: Date.now(), again: false, delay: 150, swapped: false, focus: null };
+    liveRefreshRequest = request;
+    const done = () => {
+      if (liveRefreshRequest === request) liveRefreshRequest = null;
+      if (request.swapped) {
+        restoreLiveFocus(livePanel(), request.focus);
+        // Counts finished refreshes, so a browser test can wait for one.
+        document.body.dataset.liveRefreshes = String(Number(document.body.dataset.liveRefreshes || 0) + 1);
+      }
+      if (request.again) scheduleLiveRefresh(projectID, request.delay);
+    };
     window.htmx.ajax("GET", panel.dataset.refreshUrl, {
       source: panel,
       target: panel,
       swap: "outerHTML",
       select: "[data-live-refresh]",
-    }).then(() => {
-      if (!focus) return;
-      const next = livePanel();
-      const match = next && next.querySelector(focus);
-      if (match) match.focus({ preventScroll: true });
-    });
+    }).then(done, done);
   };
   function scheduleLiveRefresh(projectID, delay = 150) {
     if (liveRefreshTimer) window.clearTimeout(liveRefreshTimer);
@@ -1063,10 +1142,19 @@
       refreshLivePanel(projectID);
     }, delay);
   }
+  document.addEventListener("visibilitychange", () => {
+    if (document.hidden || !liveRefreshDeferred) return;
+    const projectID = liveRefreshDeferred;
+    liveRefreshDeferred = "";
+    scheduleLiveRefresh(projectID);
+  });
   const liveEventMatches = (panel, msg) => {
-    if (!msg || msg.project_id !== panel.dataset.projectId) return false;
+    if (!msg) return false;
     const entities = (panel.dataset.liveEntities || "").split(/\s+/).filter(Boolean);
-    return entities.includes(msg.entity);
+    if (!entities.includes(msg.entity)) return false;
+    // A project event names the project by its own ID.
+    if (msg.entity === "project") return msg.id === panel.dataset.projectId;
+    return msg.project_id === panel.dataset.projectId;
   };
   const syncLiveRefresh = () => {
     if (document.body.dataset.authenticated !== "true") {
@@ -1088,6 +1176,7 @@
     const socket = new WebSocket(`${protocol}//${window.location.host}/realtime`);
     liveSocket = socket;
     socket.addEventListener("open", () => {
+      liveReconnectDelay = 1000;
       socket.send(JSON.stringify({ action: "subscribe", topic: activeTopic }));
       scheduleLiveRefresh(projectID);
     });
@@ -1106,10 +1195,13 @@
       }
       if (liveEventMatches(current, msg)) scheduleLiveRefresh(projectID);
     });
+    // A dropped socket tries again after 1 second, doubling up to 30, and
+    // refreshes once it is back.
     socket.addEventListener("close", () => {
       const current = livePanel();
       if (liveTopic !== activeTopic || !current || current.dataset.projectId !== projectID) return;
-      liveReconnect = window.setTimeout(syncLiveRefresh, 1000);
+      liveReconnect = window.setTimeout(syncLiveRefresh, liveReconnectDelay);
+      liveReconnectDelay = Math.min(liveReconnectDelay * 2, 30000);
     });
   };
   const setActiveNav = (next) => {
