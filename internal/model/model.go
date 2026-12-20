@@ -731,6 +731,22 @@ type ProjectInsightSprintBurnup struct {
 	Days      int                       `json:"days"`
 	Points    []ProjectInsightFlowPoint `json:"points"`
 	Estimated bool                      `json:"estimated"`
+	// ScopeChange compares the sprint's scope at the instant it started with
+	// its scope now. It is nil when that comparison isn't valid: the sprint
+	// has backfilled memberships, no recorded start, or a start older than
+	// the burn-up window.
+	ScopeChange *ProjectInsightSprintScopeChange `json:"scope_change,omitempty"`
+}
+
+// ProjectInsightSprintScopeChange counts in-scope issues (to do, in progress
+// or done; cancelled and closed issues are out of scope). Committed is the
+// scope when the sprint started. Added is in scope now but wasn't in the
+// sprint at the start. Removed was committed but is no longer in the sprint.
+// An issue moved out and back in counts as neither.
+type ProjectInsightSprintScopeChange struct {
+	Committed int `json:"committed"`
+	Added     int `json:"added"`
+	Removed   int `json:"removed"`
 }
 
 // ProjectInsightSprintOption is a sprint whose burn-up can be requested.
