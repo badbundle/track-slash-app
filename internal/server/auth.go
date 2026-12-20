@@ -230,6 +230,9 @@ func (s *Server) anonymousProjectReadAllowed(r *http.Request, api bool) bool {
 		if len(parts) == 1 && parts[0] == "projects" {
 			return true
 		}
+		if len(parts) == 1 && parts[0] == "search" {
+			return s.searchAnonymousAllowed(r)
+		}
 	}
 	if (len(parts) == 2 || len(parts) == 3 && parts[2] == "panel") && parts[1] == "projects" {
 		_, err := store.NormalizeUsername(parts[0])
