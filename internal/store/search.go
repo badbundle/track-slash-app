@@ -146,6 +146,13 @@ const searchScopeSQL = `
 // searchIssueFromSQL is the permission-filtered set of issues a query matches.
 // $5 contains patterns (one per term), $6 project key and $7 issue number of
 // a KEY-N query, $8 number of a bare N query.
+//
+// Titles are matched by reading each scoped project's live issues through
+// issues_alive. With 50,000 issues in scope that took about 30 ms (TRACK-172),
+// so there is no trigram index. One would not be used as the query stands:
+// LIKE ALL over an array and the OR with the KEY-N match, which reaches
+// through the scope join, keep the planner off a pg_trgm GIN index. Adding
+// one means splitting the title match into its own branch first.
 const searchIssueFromSQL = `
 	FROM issues i
 	JOIN scope s ON s.id = i.project_id

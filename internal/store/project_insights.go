@@ -236,18 +236,32 @@ func insightPrivateSQL(alias string, includePrivate bool) string {
 	return "NOT " + alias + ".private"
 }
 
+// insightAllIssues is the issues condition for a history of the whole
+// project.
+const insightAllIssues = "true"
+
+// insightSprintIssuesSQL is the issues condition for a history of the issues
+// that have ever been in one sprint, whose ID is the given parameter. A
+// sprint's charts then read their own issues' changes, through the
+// changelog's entity index, rather than every change in the project.
+func insightSprintIssuesSQL(param string) string {
+	return "i.id IN (SELECT m.issue_id FROM sprint_issue_memberships m WHERE m.sprint_id = " + param + ")"
+}
+
 // insightIssueHistoryCTE rebuilds each live issue's status timeline from the
-// project changelog. $1 is the project ID. Changes join issues by its primary
+// project changelog. $1 is the project ID, and issues is a SQL condition on
+// the issue alias i (insightAllIssues or insightSprintIssuesSQL, never input)
+// that limits which issues are rebuilt. Changes join issues by its primary
 // key and each issue's first change is found once, so the work grows with the
 // number of changes rather than issues times changes. A change stamped before its issue
 // was created (only possible with imported or hand-edited rows) is moved to
 // the creation time so intervals never run backwards.
-func insightIssueHistoryCTE(includePrivate bool) string {
+func insightIssueHistoryCTE(includePrivate bool, issues string) string {
 	return `
 live_issues AS (
 	SELECT i.id, i.created_at, i.status::text AS status
 	FROM issues i
-	WHERE i.project_id = $1 AND i.deleted_at IS NULL AND ` + insightPrivateSQL("i", includePrivate) + `
+	WHERE i.project_id = $1 AND i.deleted_at IS NULL AND ` + insightPrivateSQL("i", includePrivate) + ` AND ` + issues + `
 ),
 status_changes AS (
 	SELECT e.entity_id AS issue_id,
@@ -265,7 +279,7 @@ status_changes AS (
 	  AND e.entity = 'issue'
 	  AND e.op = 'update'
 	  AND c.value->>'field' = 'status'
-	  AND i.project_id = $1 AND i.deleted_at IS NULL AND ` + insightPrivateSQL("i", includePrivate) + `
+	  AND i.project_id = $1 AND i.deleted_at IS NULL AND ` + insightPrivateSQL("i", includePrivate) + ` AND ` + issues + `
 ),
 first_status_changes AS MATERIALIZED (
 	SELECT DISTINCT ON (issue_id) issue_id, from_status
@@ -331,7 +345,7 @@ func insightFlowPoint(period insightPeriod, todo, inProgress, done, cancelled in
 func insightFlowAndThroughput(ctx context.Context, tx pgx.Tx, projectID uuid.UUID, periods []insightPeriod, includePrivate bool) ([]model.ProjectInsightFlowPoint, []model.ProjectInsightThroughputPoint, error) {
 	starts, ends := insightPeriodArgs(periods)
 	rows, err := tx.Query(ctx, `
-		WITH `+insightPeriodsCTE+`, `+insightIssueHistoryCTE(includePrivate)+`
+		WITH `+insightPeriodsCTE+`, `+insightIssueHistoryCTE(includePrivate, insightAllIssues)+`
 		SELECT p.idx,
 		       `+insightStatusCountsSQL+`,
 		       (SELECT count(*) FROM live_issues li
@@ -381,7 +395,7 @@ func insightFlowAndThroughput(ctx context.Context, tx pgx.Tx, projectID uuid.UUI
 // [$2, $3), with the first move to In progress before it. Issues reopened and
 // finished again are measured to their final completion.
 func insightCycleTimeCTE(includePrivate bool) string {
-	return insightIssueHistoryCTE(includePrivate) + `,
+	return insightIssueHistoryCTE(includePrivate, insightAllIssues) + `,
 done_changes AS (
 	SELECT sc.issue_id, sc.at, sc.to_status,
 	       max(sc.at) FILTER (WHERE sc.to_status = 'done') OVER (PARTITION BY sc.issue_id) AS completed_at
@@ -637,7 +651,7 @@ func insightSprintBurnup(ctx context.Context, tx pgx.Tx, projectID, sprintID uui
 	}
 	starts, ends := insightPeriodArgs(periods)
 	rows, err := tx.Query(ctx, `
-		WITH `+insightPeriodsCTE+`, `+insightIssueHistoryCTE(includePrivate)+`,
+		WITH `+insightPeriodsCTE+`, `+insightIssueHistoryCTE(includePrivate, insightSprintIssuesSQL("$4"))+`,
 		members AS (
 			SELECT m.issue_id, m.added_at, m.removed_at
 			FROM sprint_issue_memberships m
@@ -682,7 +696,7 @@ func insightSprintBurnup(ctx context.Context, tx pgx.Tx, projectID, sprintID uui
 func insightSprintScopeChange(ctx context.Context, tx pgx.Tx, projectID, sprintID uuid.UUID, startedAt time.Time, includePrivate bool) (*model.ProjectInsightSprintScopeChange, error) {
 	var out model.ProjectInsightSprintScopeChange
 	if err := tx.QueryRow(ctx, `
-		WITH `+insightIssueHistoryCTE(includePrivate)+`,
+		WITH `+insightIssueHistoryCTE(includePrivate, insightSprintIssuesSQL("$2"))+`,
 		members_at_start AS (
 			SELECT DISTINCT m.issue_id
 			FROM sprint_issue_memberships m
