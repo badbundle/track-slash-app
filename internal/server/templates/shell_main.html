@@ -2,8 +2,8 @@
     {{/* Back and Forward restore only #main, as every navigation swaps only
     #main. Restoring the whole body would rebuild the sidebar and app bar
     without the listeners app.js attached at load. */}}
-    {{/* The scroll container wraps #main so the search link beside the page
-    title scrolls with the page without being part of what a navigation
+    {{/* The scroll container wraps #main so the search link at the top right
+    of the page scrolls with it without being part of what a navigation
     swaps or what history saves. While the link shows, the page's first row
     leaves room for it (tailwind.css). */}}
     <div data-main-scroll class="relative min-w-0 flex-1 overflow-x-hidden overflow-y-auto">
