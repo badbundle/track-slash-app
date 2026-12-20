@@ -270,6 +270,10 @@ type insightChartPayload struct {
 		Key    string     `json:"key"`
 		Values []*float64 `json:"values"`
 	} `json:"series"`
+	Drill *struct {
+		Sprint     string `json:"sprint"`
+		ViewSprint string `json:"view_sprint"`
+	} `json:"drill"`
 }
 
 func insightChartJSON(t *testing.T, body, id string) insightChartPayload {

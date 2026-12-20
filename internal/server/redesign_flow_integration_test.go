@@ -118,8 +118,9 @@ func TestUIRedesignFlowEndToEnd(t *testing.T) {
 	}
 
 	// Each series' latest point opens a list with the same count, under the
-	// Insights tab, with a way back to the sprint's Insights and the
-	// project's search still scoped to the project.
+	// Insights tab, with a way back to Insights as it opens (the active sprint
+	// is its default, so Back names none) and the project's search still
+	// scoped to the project.
 	last := -1
 	for i, value := range chart.Series[0].Values {
 		if value != nil {
@@ -144,8 +145,8 @@ func TestUIRedesignFlowEndToEnd(t *testing.T) {
 		if !activeInsights.MatchString(list) {
 			t.Fatalf("%s list does not mark the Insights tab: %s", series.Key, list)
 		}
-		if !strings.Contains(list, `href="`+project+`/insights?sprint=`+sprint.Ref+`"`) {
-			t.Fatalf("%s list has no way back to the sprint's Insights: %s", series.Key, list)
+		if !strings.Contains(list, `href="`+project+`/insights" hx-get="`+project+`/insights/panel"`) || strings.Contains(list, project+`/insights?sprint=`) {
+			t.Fatalf("%s list has no way back to Insights as it opens: %s", series.Key, list)
 		}
 		if !strings.Contains(list, `data-finder-scope="`) {
 			t.Fatalf("%s list lost the project's search scope: %s", series.Key, list)

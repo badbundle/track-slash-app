@@ -1651,6 +1651,7 @@
     const params = new URLSearchParams({ status: statuses, as_of: day });
     if (drill.sprint) params.set("sprint", drill.sprint);
     if (drill.range) params.set("range", drill.range);
+    if (drill.view_sprint) params.set("view_sprint", drill.view_sprint);
     return `${drill.path}${panel ? "/panel" : ""}?${params.toString()}`;
   };
   const insightTooltipRow = (swatch, value, label, href = "") => {

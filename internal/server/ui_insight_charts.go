@@ -249,13 +249,18 @@ type uiInsightDrillJSON struct {
 	Dates  []string          `json:"dates"`
 	Sprint string            `json:"sprint,omitempty"`
 	Range  string            `json:"range,omitempty"`
+	// ViewSprint is the sprint Insights had picked, so the list's Back link
+	// returns to it; empty for the default sprint.
+	ViewSprint string `json:"view_sprint,omitempty"`
 }
 
 // uiInsightDrill describes how a chart's points link to their issues.
 // statuses maps each linked series key to the statuses it counts.
 type uiInsightDrill struct {
-	Project   model.Project
-	Range     model.InsightRange
+	Project model.Project
+	// View is the Insights view the chart is drawn in.
+	View uiInsightView
+	// SprintRef limits the issues to one sprint, for the sprint chart.
 	SprintRef string
 	Statuses  map[string][]model.Status
 	Dates     []string
@@ -288,13 +293,14 @@ func (d *uiInsightDrill) json() *uiInsightDrillJSON {
 		return nil
 	}
 	out := &uiInsightDrillJSON{
-		Path:   uiProjectPath(d.Project) + "/insights/issues",
-		Series: map[string]string{},
-		Dates:  d.Dates,
-		Sprint: d.SprintRef,
+		Path:       uiProjectPath(d.Project) + "/insights/issues",
+		Series:     map[string]string{},
+		Dates:      d.Dates,
+		Sprint:     d.SprintRef,
+		ViewSprint: d.View.SprintRef,
 	}
-	if d.Range != "" && d.Range != model.DefaultInsightRange {
-		out.Range = string(d.Range)
+	if d.View.Range != "" && d.View.Range != model.DefaultInsightRange {
+		out.Range = string(d.View.Range)
 	}
 	for key, statuses := range d.Statuses {
 		out.Series[key] = uiInsightStatusParam(statuses)
@@ -308,7 +314,7 @@ func (d *uiInsightDrill) latest(statuses []model.Status, count int) *uiInsightIs
 	if count == 0 || len(d.Dates) == 0 {
 		return nil
 	}
-	link := uiInsightIssuesLinkFor(d.Project, statuses, d.Dates[len(d.Dates)-1], d.Range, d.SprintRef, 0)
+	link := uiInsightIssuesLinkFor(d.Project, statuses, d.Dates[len(d.Dates)-1], d.View, d.SprintRef, 0)
 	return &link
 }
 
@@ -321,7 +327,7 @@ func (d *uiInsightDrill) links(index, leading int, keys []string, values []int) 
 			links = append(links, nil)
 			continue
 		}
-		link := uiInsightIssuesLinkFor(d.Project, d.Statuses[key], d.Dates[index], d.Range, d.SprintRef, 0)
+		link := uiInsightIssuesLinkFor(d.Project, d.Statuses[key], d.Dates[index], d.View, d.SprintRef, 0)
 		links = append(links, &link)
 	}
 	return links
@@ -372,10 +378,8 @@ func uiProjectInsightsPath(project model.Project, rng model.InsightRange, sprint
 }
 
 func uiBuildProjectInsights(project model.Project, insights model.ProjectInsights, query projectInsightsQuery) *uiProjectInsightsData {
-	selectedSprint := ""
-	if query.SprintNumber > 0 {
-		selectedSprint = model.SprintRef(query.SprintNumber)
-	}
+	view := uiInsightView{Range: insights.Range, SprintRef: query.uiView().SprintRef}
+	selectedSprint := view.SprintRef
 	data := &uiProjectInsightsData{
 		Project:        project,
 		Range:          insights.Range,
@@ -397,14 +401,14 @@ func uiBuildProjectInsights(project model.Project, insights model.ProjectInsight
 	}
 	labels := uiInsightPeriodLabels(insights.Bucket, insights.Flow)
 	data.Charts = append(data.Charts,
-		uiInsightBurnupChart(project, insights, labels),
-		uiInsightFlowChart(project, insights, labels),
+		uiInsightBurnupChart(project, insights, labels, view),
+		uiInsightFlowChart(project, insights, labels, view),
 		uiInsightThroughputChart(insights, labels),
 		uiInsightCycleTimeChart(project, insights),
 	)
 	if insights.Sprints.Enabled {
 		data.Charts = append(data.Charts,
-			uiInsightSprintBurnupChart(project, insights),
+			uiInsightSprintBurnupChart(project, insights, view),
 			uiInsightVelocityChart(insights),
 		)
 	}
@@ -508,7 +512,7 @@ func uiInsightFlowEmpty(chart *uiInsightChart, points []model.ProjectInsightFlow
 	return false
 }
 
-func uiInsightBurnupChart(project model.Project, insights model.ProjectInsights, labels []string) uiInsightChart {
+func uiInsightBurnupChart(project model.Project, insights model.ProjectInsights, labels []string, view uiInsightView) uiInsightChart {
 	points := insights.Flow
 	chart := uiInsightChart{
 		ID:          "insight-burnup",
@@ -518,7 +522,7 @@ func uiInsightBurnupChart(project model.Project, insights model.ProjectInsights,
 		PlotLabel:   "Burn-up chart. Use the arrow keys to read each period, and Enter to pin it and list its issues.",
 	}
 	series := uiInsightBurnupSeries(points, len(points))
-	drill := &uiInsightDrill{Project: project, Range: insights.Range, Statuses: uiInsightBurnupStatuses(), Dates: uiInsightPointDays(points)}
+	drill := &uiInsightDrill{Project: project, View: view, Statuses: uiInsightBurnupStatuses(), Dates: uiInsightPointDays(points)}
 	uiInsightLineChart(&chart, series, labels, uiInsightXTicksForPeriods(insights.Bucket, points), false, drill)
 	chart.Table = uiInsightFlowTable("Burn-up by period", labels, []string{"Scope", "Started", "Completed"}, points, func(p model.ProjectInsightFlowPoint) []int {
 		return []int{p.Scope, p.Started, p.Completed}
@@ -534,7 +538,7 @@ func uiInsightBurnupChart(project model.Project, insights model.ProjectInsights,
 	return chart
 }
 
-func uiInsightFlowChart(project model.Project, insights model.ProjectInsights, labels []string) uiInsightChart {
+func uiInsightFlowChart(project model.Project, insights model.ProjectInsights, labels []string, view uiInsightView) uiInsightChart {
 	points := insights.Flow
 	chart := uiInsightChart{
 		ID:          "insight-flow",
@@ -550,7 +554,7 @@ func uiInsightFlowChart(project model.Project, insights model.ProjectInsights, l
 		{Key: "in_progress", Label: "In progress", Color: uiInsightBlue, Values: uiInsightFlowValues(points, func(p model.ProjectInsightFlowPoint) int { return p.InProgress })},
 		{Key: "todo", Label: "To do", Color: uiInsightNeutral, Values: uiInsightFlowValues(points, func(p model.ProjectInsightFlowPoint) int { return p.Todo })},
 	}
-	drill := &uiInsightDrill{Project: project, Range: insights.Range, Dates: uiInsightPointDays(points), Statuses: map[string][]model.Status{
+	drill := &uiInsightDrill{Project: project, View: view, Dates: uiInsightPointDays(points), Statuses: map[string][]model.Status{
 		"todo":        {model.StatusTodo},
 		"in_progress": {model.StatusInProgress},
 		"done":        {model.StatusDone},
@@ -687,7 +691,7 @@ func uiInsightCycleTimeChart(project model.Project, insights model.ProjectInsigh
 	return chart
 }
 
-func uiInsightSprintBurnupChart(project model.Project, insights model.ProjectInsights) uiInsightChart {
+func uiInsightSprintBurnupChart(project model.Project, insights model.ProjectInsights, view uiInsightView) uiInsightChart {
 	chart := uiInsightChart{
 		ID:          "insight-sprint-burnup",
 		Title:       "Sprint burn-up",
@@ -729,7 +733,7 @@ func uiInsightSprintBurnupChart(project model.Project, insights model.ProjectIns
 		}
 	}
 	series := uiInsightBurnupSeries(burnup.Points, burnup.Days)
-	drill := &uiInsightDrill{Project: project, Range: insights.Range, SprintRef: burnup.Ref, Statuses: uiInsightBurnupStatuses(), Dates: uiInsightPointDays(burnup.Points)}
+	drill := &uiInsightDrill{Project: project, View: view, SprintRef: burnup.Ref, Statuses: uiInsightBurnupStatuses(), Dates: uiInsightPointDays(burnup.Points)}
 	uiInsightLineChart(&chart, series, labels, uiInsightDayTicks(days), false, drill)
 	rows := make([]uiInsightTableRow, len(burnup.Points))
 	for i, point := range burnup.Points {

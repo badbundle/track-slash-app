@@ -16,11 +16,12 @@ import (
 func TestUIParseInsightIssuesQuery(t *testing.T) {
 	t.Parallel()
 	query, err := uiParseInsightIssuesQuery(url.Values{
-		"status": {"done, TODO", "in_progress,,done"},
-		"as_of":  {"2026-09-03"},
-		"range":  {"2w"},
-		"sprint": {"sprint-3"},
-		"offset": {"50"},
+		"status":      {"done, TODO", "in_progress,,done"},
+		"as_of":       {"2026-09-03"},
+		"range":       {"2w"},
+		"sprint":      {"sprint-3"},
+		"view_sprint": {"sprint-1"},
+		"offset":      {"50"},
 	})
 	if err != nil {
 		t.Fatalf("parse: %v", err)
@@ -29,11 +30,12 @@ func TestUIParseInsightIssuesQuery(t *testing.T) {
 		t.Fatalf("statuses = %s, want workflow order without repeats", got)
 	}
 	if query.Day == nil || !query.Day.Equal(time.Date(2026, 9, 3, 0, 0, 0, 0, time.UTC)) || query.Offset != 50 ||
-		query.Insights.Range != model.InsightRangeTwoWeeks || query.Insights.SprintNumber != 3 {
+		query.SprintNumber != 3 || query.View.Range != model.InsightRangeTwoWeeks || query.View.SprintNumber != 1 {
 		t.Fatalf("query = %+v", query)
 	}
 	query, err = uiParseInsightIssuesQuery(url.Values{"status": {"closed"}})
-	if err != nil || query.Day != nil || query.Offset != 0 || query.Insights.Range != model.DefaultInsightRange {
+	if err != nil || query.Day != nil || query.Offset != 0 || query.SprintNumber != 0 ||
+		query.View != (projectInsightsQuery{Range: model.DefaultInsightRange}) {
 		t.Fatalf("minimal query = %+v err %v", query, err)
 	}
 	for name, values := range map[string]url.Values{
@@ -46,6 +48,7 @@ func TestUIParseInsightIssuesQuery(t *testing.T) {
 		"deep offset":     {"status": {"todo"}, "offset": {"10001"}},
 		"bad range":       {"status": {"todo"}, "range": {"1y"}},
 		"bad sprint":      {"status": {"todo"}, "sprint": {"three"}},
+		"bad view sprint": {"status": {"todo"}, "view_sprint": {"sprint-0"}},
 	} {
 		if _, err := uiParseInsightIssuesQuery(values); err == nil {
 			t.Fatalf("%s: parsed without error", name)
@@ -57,11 +60,12 @@ func TestUIInsightIssuesPathsAndTitles(t *testing.T) {
 	t.Parallel()
 	project := model.Project{OwnerUsername: "owner", Key: "TRACK"}
 	scope := []model.Status{model.StatusTodo, model.StatusInProgress, model.StatusDone}
-	if got := uiInsightIssuesPath(project, scope, "2026-09-03", model.InsightRangeTwoWeeks, "sprint-3", 50, true); got !=
-		"/owner/projects/TRACK/insights/issues/panel?as_of=2026-09-03&offset=50&range=2w&sprint=sprint-3&status=todo%2Cin_progress%2Cdone" {
+	view := uiInsightView{Range: model.InsightRangeTwoWeeks, SprintRef: "sprint-1"}
+	if got := uiInsightIssuesPath(project, scope, "2026-09-03", view, "sprint-3", 50, true); got !=
+		"/owner/projects/TRACK/insights/issues/panel?as_of=2026-09-03&offset=50&range=2w&sprint=sprint-3&status=todo%2Cin_progress%2Cdone&view_sprint=sprint-1" {
 		t.Fatalf("full path = %s", got)
 	}
-	if got := uiInsightIssuesPath(project, []model.Status{model.StatusDone}, "", model.DefaultInsightRange, "", 0, false); got !=
+	if got := uiInsightIssuesPath(project, []model.Status{model.StatusDone}, "", uiInsightView{Range: model.DefaultInsightRange}, "", 0, false); got !=
 		"/owner/projects/TRACK/insights/issues?status=done" {
 		t.Fatalf("minimal path = %s", got)
 	}
@@ -145,7 +149,9 @@ func TestUIInsightIssuesSummary(t *testing.T) {
 }
 
 // Burn-up, flow and sprint burn-up carry what a pinned tooltip needs to link
-// each count, and their data tables link every non-zero count directly.
+// each count, and their data tables link every non-zero count directly. Every
+// link carries the sprint the reader picked, so Back keeps the picker; only
+// the sprint chart's links also filter by it.
 func TestUIBuildProjectInsightsDrillDowns(t *testing.T) {
 	t.Parallel()
 	project := model.Project{OwnerUsername: "owner", Key: "TRACK"}
@@ -158,7 +164,7 @@ func TestUIBuildProjectInsightsDrillDowns(t *testing.T) {
 		t.Fatalf("burn-up drill = %+v err %v", payload.Drill, err)
 	}
 	drill := payload.Drill
-	if drill.Path != "/owner/projects/TRACK/insights/issues" || drill.Range != "2w" || drill.Sprint != "" ||
+	if drill.Path != "/owner/projects/TRACK/insights/issues" || drill.Range != "2w" || drill.Sprint != "" || drill.ViewSprint != "sprint-3" ||
 		drill.Series["scope"] != "todo,in_progress,done" || drill.Series["started"] != "in_progress,done" || drill.Series["completed"] != "done" ||
 		len(drill.Dates) != 14 || drill.Dates[0] != "2026-09-03" || drill.Dates[13] != "2026-09-16" {
 		t.Fatalf("burn-up drill = %+v", drill)
@@ -167,15 +173,16 @@ func TestUIBuildProjectInsightsDrillDowns(t *testing.T) {
 	if len(first.Links) != 4 || first.Links[0] != nil || first.Links[1] == nil || first.Links[3] != nil {
 		t.Fatalf("burn-up first row links = %+v (completed is 0, so unlinked)", first.Links)
 	}
-	if first.Links[1].Href != "/owner/projects/TRACK/insights/issues?as_of=2026-09-03&range=2w&status=todo%2Cin_progress%2Cdone" ||
-		first.Links[1].HXGet != "/owner/projects/TRACK/insights/issues/panel?as_of=2026-09-03&range=2w&status=todo%2Cin_progress%2Cdone" {
+	if first.Links[1].Href != "/owner/projects/TRACK/insights/issues?as_of=2026-09-03&range=2w&status=todo%2Cin_progress%2Cdone&view_sprint=sprint-3" ||
+		first.Links[1].HXGet != "/owner/projects/TRACK/insights/issues/panel?as_of=2026-09-03&range=2w&status=todo%2Cin_progress%2Cdone&view_sprint=sprint-3" {
 		t.Fatalf("burn-up scope link = %+v", first.Links[1])
 	}
 
 	flow := insightChartByID(t, data, "insight-flow")
 	payload = uiInsightChartJSON{}
 	if err := json.Unmarshal([]byte(flow.Data), &payload); err != nil || payload.Drill == nil ||
-		payload.Drill.Series["done"] != "done" || payload.Drill.Series["todo"] != "todo" || payload.Drill.Series["cancelled"] != "closed" {
+		payload.Drill.Series["done"] != "done" || payload.Drill.Series["todo"] != "todo" || payload.Drill.Series["cancelled"] != "closed" ||
+		payload.Drill.Sprint != "" || payload.Drill.ViewSprint != "sprint-3" {
 		t.Fatalf("flow drill = %+v err %v", payload.Drill, err)
 	}
 	last := flow.Table.Rows[13]
@@ -186,11 +193,28 @@ func TestUIBuildProjectInsightsDrillDowns(t *testing.T) {
 	sprint := insightChartByID(t, data, "insight-sprint-burnup")
 	payload = uiInsightChartJSON{}
 	if err := json.Unmarshal([]byte(sprint.Data), &payload); err != nil || payload.Drill == nil || payload.Drill.Sprint != "sprint-3" ||
-		len(payload.Drill.Dates) != 3 {
+		payload.Drill.ViewSprint != "sprint-3" || len(payload.Drill.Dates) != 3 {
 		t.Fatalf("sprint drill = %+v err %v", payload.Drill, err)
 	}
-	if row := sprint.Table.Rows[0]; len(row.Links) != 4 || row.Links[1] == nil || !strings.Contains(row.Links[1].Href, "sprint=sprint-3") {
+	if row := sprint.Table.Rows[0]; len(row.Links) != 4 || row.Links[1] == nil || !strings.Contains(row.Links[1].Href, "&sprint=sprint-3") {
 		t.Fatalf("sprint row links = %+v", row.Links)
+	}
+
+	// With the default sprint shown, links filter by it but name no picked
+	// sprint, so Back to Insights does not offer Reset.
+	defaults := uiBuildProjectInsights(project, insightFixture(now), projectInsightsQuery{Range: model.InsightRangeTwoWeeks})
+	sprint = insightChartByID(t, defaults, "insight-sprint-burnup")
+	payload = uiInsightChartJSON{}
+	if err := json.Unmarshal([]byte(sprint.Data), &payload); err != nil || payload.Drill == nil || payload.Drill.Sprint != "sprint-3" ||
+		payload.Drill.ViewSprint != "" {
+		t.Fatalf("default sprint drill = %+v err %v", payload.Drill, err)
+	}
+	if row := sprint.Table.Rows[0]; row.Links[1] == nil || strings.Contains(row.Links[1].Href, "view_sprint") {
+		t.Fatalf("default sprint row links = %+v", row.Links)
+	}
+	burnup = insightChartByID(t, defaults, "insight-burnup")
+	if row := burnup.Table.Rows[0]; row.Links[1] == nil || strings.Contains(row.Links[1].Href, "sprint") {
+		t.Fatalf("default burn-up row links = %+v", row.Links)
 	}
 
 	// Bars and the scatter have no drill-down: their counts are events, not
