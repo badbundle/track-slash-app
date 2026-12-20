@@ -3,6 +3,9 @@
 tmp/
 data/storage/
 node_modules/
+# Binaries from a local go build ./cmd/...
+/seed
+/trackd
 
 # iOS app
 ios/**/.build/
