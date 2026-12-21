@@ -1,0 +1,6 @@
+<!-- The app icon: the website's icon.svg drawn full bleed, since iOS rounds the corners itself.
+     Render with: rsvg-convert -w 1024 -h 1024 -b '#4f46e5' Icon/AppIcon.svg | magick - -alpha off Trackslash/Assets.xcassets/AppIcon.appiconset/AppIcon.png -->
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <rect width="64" height="64" fill="#4f46e5"/>
+  <path d="M21.76 48.64 42.24 15.36" stroke="#ffffff" stroke-width="9.6" stroke-linecap="round" fill="none"/>
+</svg>

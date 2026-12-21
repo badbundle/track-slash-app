@@ -27,7 +27,7 @@ Or open `Trackslash.xcodeproj` in Xcode. To try it against a dev server, enter `
 The app signs in with the same passkeys as the website, through `POST /api/v1/session/passkey/options` and `POST /api/v1/session/passkey`. iOS only offers a site's passkeys to an app the site vouches for, so two things must match:
 
 - The app's `com.apple.developer.associated-domains` entitlement lists `webcredentials:trackslash.com`. The App ID needs the Associated Domains capability in the developer portal.
-- The server serves `/.well-known/apple-app-site-association` naming the app, which it does when `TRACK_SLASH_APPLE_APP_IDS=PQ7Z28BJ65.com.badbundle.trackslash` is set. Apple's CDN caches the file, so a change can take a while to reach phones.
+- The server serves `/.well-known/apple-app-site-association` naming the app, which it does when `TRACK_SLASH_APPLE_APP_IDS=442P244AFS.com.badbundle.trackslash` is set. Apple's CDN caches the file, so a change can take a while to reach phones.
 
 Other servers can't use passkeys in this build, since the entitlement is fixed when the app is built; the app says so and points to the password. A build without signing (`CODE_SIGNING_ALLOWED=NO`) has no entitlements, so passkeys only work in a signed build.
 
