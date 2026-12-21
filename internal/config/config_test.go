@@ -558,12 +558,12 @@ func TestLoadAppleAppIDs(t *testing.T) {
 	if got, err := loadAppleAppIDs(); err != nil || got != nil {
 		t.Fatalf("unset = %v, %v", got, err)
 	}
-	t.Setenv("TRACK_SLASH_APPLE_APP_IDS", " PQ7Z28BJ65.com.badbundle.trackslash , ,ABCDE12345.app ")
+	t.Setenv("TRACK_SLASH_APPLE_APP_IDS", " 442P244AFS.com.badbundle.trackslash , ,ABCDE12345.app ")
 	got, err := loadAppleAppIDs()
-	if err != nil || !reflect.DeepEqual(got, []string{"PQ7Z28BJ65.com.badbundle.trackslash", "ABCDE12345.app"}) {
+	if err != nil || !reflect.DeepEqual(got, []string{"442P244AFS.com.badbundle.trackslash", "ABCDE12345.app"}) {
 		t.Fatalf("configured = %v, %v", got, err)
 	}
-	for _, bad := range []string{"com.badbundle.trackslash", "pq7z28bj65.app", "PQ7Z28BJ65.", "PQ7Z28BJ65.a/b"} {
+	for _, bad := range []string{"com.badbundle.trackslash", "442p244afs.app", "442P244AFS.", "442P244AFS.a/b"} {
 		t.Setenv("TRACK_SLASH_APPLE_APP_IDS", bad)
 		if _, err := loadAppleAppIDs(); err == nil {
 			t.Fatalf("%q returned nil error", bad)

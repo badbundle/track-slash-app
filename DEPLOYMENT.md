@@ -143,7 +143,7 @@ Apple keeps development and production apart: a build installed from Xcode regis
 For the app to sign in with the site's passkeys, the site must name it in `/.well-known/apple-app-site-association`. Set the app IDs, as `TEAMID.bundle-id` separated by commas:
 
 ```env
-TRACK_SLASH_APPLE_APP_IDS=PQ7Z28BJ65.com.badbundle.trackslash
+TRACK_SLASH_APPLE_APP_IDS=442P244AFS.com.badbundle.trackslash
 ```
 
 Without it the file answers 404 and the app can only sign in with a password. The file must be reachable at the site's own origin with no redirect, since Apple's CDN fetches it.

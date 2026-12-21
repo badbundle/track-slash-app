@@ -11,6 +11,7 @@
 		415B01980E8AD87C37DBCFB5 /* AppModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = DA80ED2636E3CE96AB63E052 /* AppModel.swift */; };
 		4534DC05F9DA93C1F7AD28D0 /* Keychain.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4EB431ACF10ABADDF9BB17B8 /* Keychain.swift */; };
 		4AD821A78AE3599E018B793B /* LoginView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1A32E813E6E851A416ADE811 /* LoginView.swift */; };
+		6B4CD50A1DFE86BD2478D46E /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 1E2BF933C428840FCBF274E3 /* Assets.xcassets */; };
 		8C92151E878B0E847179BD94 /* InboxView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9C888E94E1A79A19EEAF429F /* InboxView.swift */; };
 		BA3323B126110511306EB872 /* FormView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 94378D731CCC923708CAD730 /* FormView.swift */; };
 		C7FAB9A8E97B85AEA81668C4 /* PasskeyAuthorizer.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7B81E57648249AB10958CB25 /* PasskeyAuthorizer.swift */; };
@@ -19,6 +20,7 @@
 
 /* Begin PBXFileReference section */
 		1A32E813E6E851A416ADE811 /* LoginView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LoginView.swift; sourceTree = "<group>"; };
+		1E2BF933C428840FCBF274E3 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 		4EB431ACF10ABADDF9BB17B8 /* Keychain.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Keychain.swift; sourceTree = "<group>"; };
 		68079FDF700ECAD60912D6A7 /* TrackslashApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TrackslashApp.swift; sourceTree = "<group>"; };
 		7B81E57648249AB10958CB25 /* PasskeyAuthorizer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PasskeyAuthorizer.swift; sourceTree = "<group>"; };
@@ -55,6 +57,7 @@
 			isa = PBXGroup;
 			children = (
 				DA80ED2636E3CE96AB63E052 /* AppModel.swift */,
+				1E2BF933C428840FCBF274E3 /* Assets.xcassets */,
 				94378D731CCC923708CAD730 /* FormView.swift */,
 				9C888E94E1A79A19EEAF429F /* InboxView.swift */,
 				A569210F28DF7863A596A963 /* Info.plist */,
@@ -92,6 +95,7 @@
 			buildConfigurationList = 943E24A1D0EB84FBF6746C95 /* Build configuration list for PBXNativeTarget "Trackslash" */;
 			buildPhases = (
 				C5DD1DBC6FA54D241FFB123A /* Sources */,
+				119A03AA80945325C2DB78C6 /* Resources */,
 				5C6A3C9E3E3EF2B39D545DE2 /* Frameworks */,
 			);
 			buildRules = (
@@ -116,7 +120,7 @@
 				LastUpgradeCheck = 1600;
 				TargetAttributes = {
 					260ABD73E038AE0FAB78B561 = {
-						DevelopmentTeam = PQ7Z28BJ65;
+						DevelopmentTeam = 442P244AFS;
 					};
 				};
 			};
@@ -141,6 +145,17 @@
 			);
 		};
 /* End PBXProject section */
+
+/* Begin PBXResourcesBuildPhase section */
+		119A03AA80945325C2DB78C6 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				6B4CD50A1DFE86BD2478D46E /* Assets.xcassets in Resources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXResourcesBuildPhase section */
 
 /* Begin PBXSourcesBuildPhase section */
 		C5DD1DBC6FA54D241FFB123A /* Sources */ = {
@@ -196,7 +211,7 @@
 				COPY_PHASE_STRIP = NO;
 				CURRENT_PROJECT_VERSION = 1;
 				DEBUG_INFORMATION_FORMAT = dwarf;
-				DEVELOPMENT_TEAM = PQ7Z28BJ65;
+				DEVELOPMENT_TEAM = 442P244AFS;
 				ENABLE_STRICT_OBJC_MSGSEND = YES;
 				ENABLE_TESTABILITY = YES;
 				GCC_C_LANGUAGE_STANDARD = gnu11;
@@ -279,7 +294,7 @@
 				COPY_PHASE_STRIP = NO;
 				CURRENT_PROJECT_VERSION = 1;
 				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
-				DEVELOPMENT_TEAM = PQ7Z28BJ65;
+				DEVELOPMENT_TEAM = 442P244AFS;
 				ENABLE_NS_ASSERTIONS = NO;
 				ENABLE_STRICT_OBJC_MSGSEND = YES;
 				GCC_C_LANGUAGE_STANDARD = gnu11;
