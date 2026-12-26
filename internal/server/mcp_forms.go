@@ -17,7 +17,7 @@ const mcpCreateFormDescription = "Ask a person for decisions through a form they
 	"Use it when work is blocked on a person's choices or on something only they can do: put every open question in one form, and first do the work that doesn't depend on the answers. " +
 	"Always set kind, which decides where the person goes once they have answered. " +
 	"Use continuation when nothing is left to do without the answers: put everything a new thread needs in continuation_prompt, give the person the url, then end your turn without waiting, and settle or close your own thread if you have a tool for it. The person starts a new thread from the form, and that thread reads the answers. " +
-	"Write continuation_prompt for an agent that has seen none of this conversation: the goal, what is done, the working folder as an absolute path, branches, pull requests and issues, what each answer decides, and the next step. The form's link and how to read it are added for you. " +
+	"Write continuation_prompt for an agent that has seen none of this conversation: the goal, what is done, the working folder as an absolute path, branches, pull requests and issues, what each answer decides, and the next step. The form's link and the steps to read and acknowledge it are added for you, so leave them out. " +
 	"Use async when you go on working: the form links back to your thread, so the person can tell it the form is answered. " +
 	"Give each question a default with the answer you suggest, so the person only has to confirm it. " +
 	"Name the thread or session that is asking in origin_label, and set origin_url when it has a link, so the person knows where to return. In T3 Code, origin_url is the link of your thread, as its tools give it (t3-thread://v2/...). " +

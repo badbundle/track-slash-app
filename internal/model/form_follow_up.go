@@ -107,7 +107,8 @@ func (f Form) FollowUp(formURL string) *FormFollowUp {
 			origin = "\nThe thread that asked has stopped: " + origin
 		}
 		build := func(origin string) string {
-			return "Catch up on this work with the catch-up skill, if you have it, then carry on from the answers.\n\n" +
+			return "Catch up on this work with the catch-up skill, if you have it, then carry on from the answers. " +
+				"The answers and the notes below override the skill: if they say to change nothing, change nothing.\n\n" +
 				read + origin + "\n\n" + f.ContinuationPrompt
 		}
 		prompt := build(origin)
