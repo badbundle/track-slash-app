@@ -584,7 +584,7 @@ type uiProjectPanelData struct {
 	ClearAssigneeHXGet              string
 	ClearAssigneeHXPush             string
 	ActiveSprint                    *model.Sprint
-	SprintRefreshURL                string
+	LiveRefreshURL                  string
 	ActiveSprintIssueCounts         model.ProjectIssueStatusCounts
 	SprintProgress                  *uiSprintProgressData
 	ActiveSprintDescription         uiSprintDescriptionData
@@ -782,6 +782,17 @@ type uiIssuePanelData struct {
 	// then also swaps the sidebar's Recents list out of band, because htmx
 	// leaves the sidebar in place.
 	SidebarRecents *uiSidebarRecentsData
+}
+
+// Live reports whether the issue page follows changes made elsewhere. It
+// doesn't while a field, link, comment or tag list is open for editing, since
+// a refresh would close it, or while a notice shows that a refresh would drop.
+func (d *uiIssuePanelData) Live() bool {
+	editing := d.EditTitle || d.EditDescription || d.EditStatus || d.PendingCloseReason ||
+		d.EditCloseReason || d.EditPriority || d.EditWorker || d.EditDueDate || d.EditRepeat ||
+		d.EditAssignee || d.EditReporter || d.EditSprint || d.EditTags || d.AddSubIssue ||
+		d.AddLink || d.EditLinkID != uuid.Nil || d.EditCommentID != uuid.Nil
+	return !editing && d.DeleteNotice == nil
 }
 
 type uiGitHubIssueLink struct {

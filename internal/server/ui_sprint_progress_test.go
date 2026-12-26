@@ -180,15 +180,15 @@ func TestUISprintPanelLiveRefresh(t *testing.T) {
 	live := `<section data-live-refresh data-live-entities="issue sprint issue_tag issue_tag_link sprint_attachment project" data-project-id="` +
 		projectID.String() + `" data-refresh-url="/owner/projects/TRACK/sprint/panel?status=todo" class="py-6">`
 	for name, data := range map[string]*uiProjectPanelData{
-		"board":     {Project: project, ActiveSprint: &sprint, SprintRefreshURL: refresh},
-		"no sprint": {Project: project, SprintRefreshURL: refresh},
+		"board":     {Project: project, ActiveSprint: &sprint, LiveRefreshURL: refresh},
+		"no sprint": {Project: project, LiveRefreshURL: refresh},
 	} {
 		if body := render(data); !strings.Contains(body, live) {
 			t.Fatalf("%s: live section missing %q: %s", name, live, body)
 		}
 	}
 	for _, action := range []string{"edit", "add-issue", "error"} {
-		body := render(&uiProjectPanelData{Project: project, ActiveSprint: &sprint, SprintRefreshURL: refresh, ActiveSprintAction: action})
+		body := render(&uiProjectPanelData{Project: project, ActiveSprint: &sprint, LiveRefreshURL: refresh, ActiveSprintAction: action})
 		if strings.Contains(body, "data-live-refresh") {
 			t.Fatalf("%s: board followed changes while a form was open", action)
 		}

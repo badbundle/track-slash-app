@@ -1,5 +1,6 @@
 {{define "issue-panel"}}
-<section data-sidebar-view="project" data-sidebar-project-id="{{.Project.ID}}" data-sidebar-issue-id="{{.Issue.ID}}" data-finder-scope="{{projectSearch .Project}}" data-finder-key="{{.Project.Key}}" class="mx-auto max-w-6xl px-4 py-4 sm:px-6 sm:py-6">
+{{/* The page follows changes to its issue while nothing on it is being edited. */}}
+<section{{if .Live}} data-live-refresh data-live-entities="issue comment issue_tag_link issue_attachment issue_link issue_context_link project_changelog" data-live-issue-id="{{.Issue.ID}}" data-project-id="{{.Project.ID}}" data-refresh-url="{{issuePanel .Issue}}?live=1"{{end}} data-sidebar-view="project" data-sidebar-project-id="{{.Project.ID}}" data-sidebar-issue-id="{{.Issue.ID}}" data-finder-scope="{{projectSearch .Project}}" data-finder-key="{{.Project.Key}}" class="mx-auto max-w-6xl px-4 py-4 sm:px-6 sm:py-6">
   {{template "breadcrumb" (issueBreadcrumb .Project .Issue .ParentIssue .OwnerCrumb)}}
   {{template "issue-panel-header" .}}
 

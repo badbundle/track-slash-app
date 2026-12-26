@@ -999,6 +999,8 @@
   // page header, the header search and the scroll position stay as they are.
   let liveSocket = null;
   let liveTopic = "";
+  // The section the socket last followed, by its refresh URL.
+  let liveURL = "";
   let liveReconnect = null;
   let liveReconnectDelay = 1000;
   let liveRefreshTimer = null;
@@ -1019,16 +1021,24 @@
     }
     liveSocket = null;
     liveTopic = "";
+    liveURL = "";
     liveRefreshDeferred = "";
   };
   // A refresh waits while the reader is in the middle of something it would
-  // undo: typing in a field, an open menu or dialog, a pinned chart point, or
-  // a page still loading. It tries again a second later.
+  // undo: typing in a field, an open menu or dialog, a pinned chart point,
+  // selected text, playing media, a list scrolled with more than its first
+  // page loaded, or a page still loading. It tries again a second later.
   const liveRefreshBusy = (panel) => {
     if (navRequestCount > 0) return true;
     if (document.querySelector("[data-client-modal]:not(.hidden)")) return true;
     if (panel.querySelector("details[open]:not([data-sprint-progress])")) return true;
     if (panel.querySelector("[data-insight-pin]")) return true;
+    const selection = window.getSelection();
+    if (selection && !selection.isCollapsed && panel.contains(selection.anchorNode)) return true;
+    if (Array.from(panel.querySelectorAll("audio, video")).some((media) => !media.paused)) return true;
+    const list = panel.querySelector("[data-live-first-page]");
+    const main = document.querySelector("[data-main-scroll]");
+    if (list && main && main.scrollTop > 0 && list.querySelectorAll(":scope > a").length > Number(list.dataset.liveFirstPage)) return true;
     const active = document.activeElement;
     return !!(active && panel.contains(active) && active.matches("input, textarea, select, [contenteditable]"));
   };
@@ -1154,7 +1164,12 @@
     if (!entities.includes(msg.entity)) return false;
     // A project event names the project by its own ID.
     if (msg.entity === "project") return msg.id === panel.dataset.projectId;
-    return msg.project_id === panel.dataset.projectId;
+    if (msg.project_id !== panel.dataset.projectId) return false;
+    // An issue page follows its own issue and its sub-issues. A link's event
+    // doesn't say which issues it joins, so any link in the project counts.
+    const issueID = panel.dataset.liveIssueId;
+    if (!issueID || msg.entity === "issue_link") return true;
+    return [msg.id, msg.issue_id, msg.parent_issue_id].includes(issueID);
   };
   const syncLiveRefresh = () => {
     if (document.body.dataset.authenticated !== "true") {
@@ -1168,9 +1183,18 @@
     }
     const projectID = panel.dataset.projectId;
     const topic = `project:${projectID}`;
-    if (liveSocket && liveTopic === topic && liveSocket.readyState <= WebSocket.OPEN) return;
+    const url = panel.dataset.refreshUrl || "";
+    if (liveSocket && liveTopic === topic && liveSocket.readyState <= WebSocket.OPEN) {
+      // Another live view of the same project keeps the socket. It may have
+      // come from history, or missed an event while it loaded, so it catches
+      // up once.
+      if (liveURL !== url) scheduleLiveRefresh(projectID);
+      liveURL = url;
+      return;
+    }
     closeLiveSocket();
     liveTopic = topic;
+    liveURL = url;
     const activeTopic = topic;
     const protocol = window.location.protocol === "https:" ? "wss:" : "ws:";
     const socket = new WebSocket(`${protocol}//${window.location.host}/realtime`);

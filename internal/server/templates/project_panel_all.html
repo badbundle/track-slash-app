@@ -1,5 +1,5 @@
 {{define "project-panel-all"}}
-  <section class="py-6">
+  <section data-live-refresh data-live-entities="issue issue_tag issue_tag_link sprint" data-project-id="{{.Project.ID}}" data-refresh-url="{{.LiveRefreshURL}}" class="py-6">
     {{template "issue-list-controls" .AllControls}}
     <div class="mb-3 flex items-center justify-between gap-3">
       <div class="flex min-w-0 flex-wrap items-center gap-2">

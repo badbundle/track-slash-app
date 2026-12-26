@@ -1140,6 +1140,11 @@ func TestUILiveRefreshRefetchesOnOpenAndResync(t *testing.T) {
     }`,
 		// Project events name the project by their own ID.
 		`if (msg.entity === "project") return msg.id === panel.dataset.projectId;`,
+		// An issue page ignores changes to the project's other issues.
+		`return [msg.id, msg.issue_id, msg.parent_issue_id].includes(issueID);`,
+		// Another live view on the same socket, such as one restored from
+		// history, catches up once.
+		`if (liveURL !== url) scheduleLiveRefresh(projectID);`,
 		// Only the live section is replaced, so the header, the search and
 		// the scroll position stay put, and a busy reader is not interrupted:
 		// not when the refresh starts, nor when its response lands.
