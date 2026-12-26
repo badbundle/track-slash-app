@@ -85,7 +85,7 @@ func TestFormFollowUp(t *testing.T) {
 	if got == nil || got.Kind != FormKindContinuation || linkPrompt(got.URL, "t3code://new") != got.Prompt {
 		t.Fatalf("continuation = %+v", got)
 	}
-	for _, want := range []string{"catch-up skill", "form-7 in o/KEY", page, "track_acknowledge_form", "has stopped: Release https://app.t3.codes/", "\n\nShip a+b & c.\nThen stop."} {
+	for _, want := range []string{"catch-up skill", "override the skill", "form-7 in o/KEY", page, "track_acknowledge_form", "has stopped: Release https://app.t3.codes/", "\n\nShip a+b & c.\nThen stop."} {
 		if !strings.Contains(got.Prompt, want) {
 			t.Errorf("prompt misses %q: %s", want, got.Prompt)
 		}
