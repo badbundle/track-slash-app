@@ -671,6 +671,8 @@ var mcpSchemaOptions = &jsonschema.ForOptions{TypeSchemas: map[reflect.Type]*jso
 		model.CloseReasonDuplicate, model.CloseReasonWontDo, model.CloseReasonInvalid),
 	reflect.TypeFor[model.LinkType](): mcpEnumSchema(
 		model.LinkTypeBlocks, model.LinkTypeDuplicates, model.LinkTypeRelatesTo, model.LinkTypeClones),
+	reflect.TypeFor[model.FormKind](): mcpEnumSchema(
+		model.FormKindContinuation, model.FormKindAsync),
 	reflect.TypeFor[model.SprintStatus](): mcpEnumSchema(
 		model.SprintStatusPlanned, model.SprintStatusActive, model.SprintStatusCompleted),
 }}

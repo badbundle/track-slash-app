@@ -19,13 +19,16 @@ import (
 // whether a form is there. See SECURITY_MODEL.md.
 
 type createFormReq struct {
-	Title       string              `json:"title"`
-	Description string              `json:"description"`
-	Issue       string              `json:"issue"`
-	AssigneeID  *uuid.UUID          `json:"assignee_id"`
-	OriginLabel string              `json:"origin_label"`
-	OriginURL   string              `json:"origin_url"`
-	Sections    []model.FormSection `json:"sections"`
+	Title       string         `json:"title"`
+	Description string         `json:"description"`
+	Issue       string         `json:"issue"`
+	AssigneeID  *uuid.UUID     `json:"assignee_id"`
+	OriginLabel string         `json:"origin_label"`
+	OriginURL   string         `json:"origin_url"`
+	Kind        model.FormKind `json:"kind"`
+	// ContinuationPrompt goes with the kind continuation.
+	ContinuationPrompt string              `json:"continuation_prompt"`
+	Sections           []model.FormSection `json:"sections"`
 	// Attachments are object refs of files uploaded with an upload URL, such
 	// as object-12, that the form carries besides those its questions show.
 	Attachments []string `json:"attachments"`
@@ -40,13 +43,15 @@ type saveFormAnswersReq struct {
 // URL to hand to the person, and each question with its answer in form order.
 // WaitURL is set only on the response that creates the form: it holds the
 // form's wait key, which the server can't show again. Attachments are the
-// files the form carries.
+// files the form carries. FollowUp is what the person does next, and is set
+// only while the form is submitted and not picked up.
 type formResponse struct {
 	model.Form
 	URL         string                   `json:"url"`
 	WaitURL     string                   `json:"wait_url,omitempty"`
 	Responses   []formAnswerViewResponse `json:"responses"`
 	Attachments []formAttachmentResponse `json:"attachments"`
+	FollowUp    *model.FormFollowUp      `json:"follow_up,omitempty"`
 }
 
 // formAnswerViewResponse is a question with its answer, as the API and MCP
@@ -74,9 +79,11 @@ func (s *Server) formURL(ownerUsername, projectKey, ref string) string {
 }
 
 func (s *Server) formResponse(form model.Form) formResponse {
+	formURL := s.formURL(form.OwnerUsername, form.ProjectKey, form.Ref)
 	return formResponse{
 		Form:        form,
-		URL:         s.formURL(form.OwnerUsername, form.ProjectKey, form.Ref),
+		URL:         formURL,
+		FollowUp:    form.FollowUp(formURL),
 		Responses:   s.formAnswerViewResponses(form),
 		Attachments: s.formAttachmentResponses(form),
 	}
@@ -279,8 +286,10 @@ func (s *Server) createForm(w http.ResponseWriter, r *http.Request) {
 		CreatedByID: currentUser(r).ID,
 		OriginLabel: req.OriginLabel,
 		OriginURL:   req.OriginURL,
+		Kind:        req.Kind,
 		WaitKeyHash: waitKeyHash,
 
+		ContinuationPrompt:      req.ContinuationPrompt,
 		AttachmentObjectNumbers: attachments,
 	})
 	if err != nil {

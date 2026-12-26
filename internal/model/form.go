@@ -229,17 +229,28 @@ type FormDetails struct {
 	Description string
 	OriginLabel string
 	OriginURL   string
+	Kind        FormKind
+	// ContinuationPrompt is what a new thread needs to carry on. A
+	// continuation form has one, and no other form does.
+	ContinuationPrompt string
 }
 
 // ValidateFormDetails trims and checks a new form's details. An origin URL
 // must be an https link with no credentials in it, because the form page
-// links to it.
+// links to it. A T3 Code thread's own link is accepted too, and becomes the
+// https link to the same thread.
 func ValidateFormDetails(in FormDetails) (FormDetails, error) {
 	out := FormDetails{
 		Title:       strings.TrimSpace(in.Title),
 		Description: strings.TrimSpace(in.Description),
 		OriginLabel: strings.TrimSpace(in.OriginLabel),
 		OriginURL:   strings.TrimSpace(in.OriginURL),
+		Kind:        in.Kind,
+
+		ContinuationPrompt: strings.TrimSpace(in.ContinuationPrompt),
+	}
+	if thread, ok := parseT3Thread(out.OriginURL); ok {
+		out.OriginURL = thread.webURL()
 	}
 	if out.Title == "" || utf8.RuneCountInString(out.Title) > FormMaxTitleLength {
 		return FormDetails{}, formError("title", "required, at most %d characters", FormMaxTitleLength)
@@ -258,6 +269,21 @@ func ValidateFormDetails(in FormDetails) (FormDetails, error) {
 		if err != nil || u.Scheme != "https" || u.Host == "" || u.User != nil {
 			return FormDetails{}, formError("origin_url", "must be an https link")
 		}
+	}
+	if !out.Kind.Valid() {
+		return FormDetails{}, formError("kind", "must be continuation or async")
+	}
+	if out.Kind == FormKindContinuation && out.ContinuationPrompt == "" {
+		return FormDetails{}, formError("continuation_prompt", "required for a continuation form: say what a new thread needs to carry on")
+	}
+	if out.Kind != FormKindContinuation && out.ContinuationPrompt != "" {
+		return FormDetails{}, formError("continuation_prompt", "only a continuation form takes one")
+	}
+	if utf16Length(out.ContinuationPrompt) > FormMaxContinuationPromptLength {
+		return FormDetails{}, formError("continuation_prompt", "at most %d characters", FormMaxContinuationPromptLength)
+	}
+	if out.Kind == FormKindAsync && out.OriginLabel == "" {
+		return FormDetails{}, formError("origin_label", "required for an async form: name the thread the person returns to")
 	}
 	return out, nil
 }
@@ -780,28 +806,31 @@ func (d FormDefinition) AnswerViews(a FormAnswers) []FormAnswerView {
 // Form is a set of questions an agent asks a person, with the person's
 // answers. Forms belong to a project and are for its members only.
 type Form struct {
-	ID              uuid.UUID          `json:"id"`
-	ProjectID       uuid.UUID          `json:"project_id"`
-	ProjectKey      string             `json:"project_key"`
-	OwnerUsername   string             `json:"owner_username"`
-	Number          int                `json:"number"`
-	Ref             string             `json:"ref"`
-	IssueID         *uuid.UUID         `json:"issue_id"`
-	IssueIdentifier *string            `json:"issue"`
-	Title           string             `json:"title"`
-	Description     string             `json:"description"`
-	Definition      FormDefinition     `json:"definition"`
-	Answers         FormAnswers        `json:"answers"`
-	Comment         string             `json:"comment"`
-	Status          FormStatus         `json:"status"`
-	AssigneeID      uuid.UUID          `json:"assignee_id"`
-	CreatedByID     uuid.UUID          `json:"created_by_id"`
-	OriginLabel     string             `json:"origin_label"`
-	OriginURL       string             `json:"origin_url"`
-	SubmittedVia    *FormSubmitSurface `json:"submitted_via"`
-	SubmittedAt     *time.Time         `json:"submitted_at"`
-	AcknowledgedAt  *time.Time         `json:"acknowledged_at"`
-	CancelledAt     *time.Time         `json:"cancelled_at"`
+	ID              uuid.UUID      `json:"id"`
+	ProjectID       uuid.UUID      `json:"project_id"`
+	ProjectKey      string         `json:"project_key"`
+	OwnerUsername   string         `json:"owner_username"`
+	Number          int            `json:"number"`
+	Ref             string         `json:"ref"`
+	IssueID         *uuid.UUID     `json:"issue_id"`
+	IssueIdentifier *string        `json:"issue"`
+	Title           string         `json:"title"`
+	Description     string         `json:"description"`
+	Definition      FormDefinition `json:"definition"`
+	Answers         FormAnswers    `json:"answers"`
+	Comment         string         `json:"comment"`
+	Status          FormStatus     `json:"status"`
+	AssigneeID      uuid.UUID      `json:"assignee_id"`
+	CreatedByID     uuid.UUID      `json:"created_by_id"`
+	OriginLabel     string         `json:"origin_label"`
+	OriginURL       string         `json:"origin_url"`
+	Kind            FormKind       `json:"kind"`
+	// ContinuationPrompt is set on a continuation form only.
+	ContinuationPrompt string             `json:"continuation_prompt"`
+	SubmittedVia       *FormSubmitSurface `json:"submitted_via"`
+	SubmittedAt        *time.Time         `json:"submitted_at"`
+	AcknowledgedAt     *time.Time         `json:"acknowledged_at"`
+	CancelledAt        *time.Time         `json:"cancelled_at"`
 	// MediaRemovedAt is when the form's files were deleted, 30 days after it
 	// was picked up or cancelled. It is nil while the files are kept.
 	MediaRemovedAt *time.Time `json:"media_removed_at"`
@@ -881,6 +910,7 @@ type FormSummary struct {
 	CreatedByID      uuid.UUID  `json:"created_by_id"`
 	OriginLabel      string     `json:"origin_label"`
 	OriginURL        string     `json:"origin_url"`
+	Kind             FormKind   `json:"kind"`
 	QuestionCount    int        `json:"question_count"`
 	RequiredCount    int        `json:"required_count"`
 	RequiredAnswered int        `json:"required_answered"`
@@ -910,6 +940,7 @@ func (f Form) Summary() FormSummary {
 		CreatedByID:      f.CreatedByID,
 		OriginLabel:      f.OriginLabel,
 		OriginURL:        f.OriginURL,
+		Kind:             f.Kind,
 		QuestionCount:    len(f.Definition.Questions()),
 		RequiredCount:    required,
 		RequiredAnswered: answered,

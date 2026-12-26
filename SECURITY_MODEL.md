@@ -339,8 +339,14 @@ These are known and left as they are. Change one only with that in mind.
   person did not give them. The iOS app does not show the mark yet
   (TRACK-164).
 - **A form's origin link is its creator's word.** `origin_url` must be an
-  `https` link with no credentials in it, but nothing checks where it leads.
+  `https` link with no credentials in it, or a link to a T3 Code thread, but nothing checks where it leads.
   Only members with write access create forms, and only members see them.
+- **A form's continuation prompt is its creator's word too.** Once the form is
+  answered, its page offers to start a T3 Code thread with that prompt, so a
+  member with write access can put words in front of another member's agent.
+  The link only writes the prompt into T3 Code, which does not send it; the
+  form's page shows the full text; and only the assignee and the creator are
+  offered it. The server writes the link's scheme and host itself.
 - **A form's wait URL is a secret in a URL.** Whoever holds it can see the
   form's status, and nothing else, until its creator loses the project. It
   outlives the token that created the form, and it can't be revoked on its

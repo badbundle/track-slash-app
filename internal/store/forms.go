@@ -32,6 +32,10 @@ type CreateFormParams struct {
 	CreatedByID uuid.UUID
 	OriginLabel string
 	OriginURL   string
+	Kind        model.FormKind
+	// ContinuationPrompt is required for a continuation form and refused for
+	// any other.
+	ContinuationPrompt string
 	// WaitKeyHash is the SHA-256 of the form's wait key, or nil for a form
 	// that has none. See GetFormWait.
 	WaitKeyHash []byte
@@ -95,7 +99,7 @@ type ListProjectFormsParams struct {
 const formSelect = `
 	SELECT f.id, f.project_id, p.key, owner.username, f.number, i.id, i.number,
 	       f.title, f.description, f.definition, f.answers, f.comment, f.status,
-	       f.assignee_id, f.created_by_id, f.origin_label, f.origin_url,
+	       f.assignee_id, f.created_by_id, f.origin_label, f.origin_url, f.kind, f.continuation_prompt,
 	       f.submitted_via, f.submitted_at, f.acknowledged_at, f.cancelled_at, f.media_removed_at,
 	       f.created_at, f.updated_at
 	FROM forms f
@@ -122,7 +126,7 @@ func scanForm(row formScanner) (model.Form, error) {
 	if err := row.Scan(
 		&out.ID, &out.ProjectID, &out.ProjectKey, &out.OwnerUsername, &out.Number, &issueID, &issueNumber,
 		&out.Title, &out.Description, &definition, &answers, &out.Comment, &out.Status,
-		&out.AssigneeID, &out.CreatedByID, &out.OriginLabel, &out.OriginURL,
+		&out.AssigneeID, &out.CreatedByID, &out.OriginLabel, &out.OriginURL, &out.Kind, &out.ContinuationPrompt,
 		&via, &out.SubmittedAt, &out.AcknowledgedAt, &out.CancelledAt, &out.MediaRemovedAt,
 		&out.CreatedAt, &out.UpdatedAt,
 	); err != nil {
@@ -199,6 +203,9 @@ func (s *Store) CreateForm(ctx context.Context, p CreateFormParams) (model.Form,
 		Description: p.Description,
 		OriginLabel: p.OriginLabel,
 		OriginURL:   p.OriginURL,
+		Kind:        p.Kind,
+
+		ContinuationPrompt: p.ContinuationPrompt,
 	})
 	if err != nil {
 		return model.Form{}, err
@@ -263,12 +270,14 @@ func (s *Store) CreateForm(ctx context.Context, p CreateFormParams) (model.Form,
 		if err := tx.QueryRow(ctx, `
 			INSERT INTO forms (
 				project_id, number, issue_id, title, description, definition, answers,
-				assignee_id, created_by_id, origin_label, origin_url, wait_key_hash
+				assignee_id, created_by_id, origin_label, origin_url, wait_key_hash,
+				kind, continuation_prompt
 			)
-			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
+			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)
 			RETURNING id
 		`, p.ProjectID, number, p.IssueID, details.Title, details.Description, rawDefinition, rawAnswers,
-			p.AssigneeID, p.CreatedByID, details.OriginLabel, details.OriginURL, p.WaitKeyHash).Scan(&id); err != nil {
+			p.AssigneeID, p.CreatedByID, details.OriginLabel, details.OriginURL, p.WaitKeyHash,
+			details.Kind, details.ContinuationPrompt).Scan(&id); err != nil {
 			return mapFormWriteError(err)
 		}
 		if len(mediaNumbers) > 0 {
