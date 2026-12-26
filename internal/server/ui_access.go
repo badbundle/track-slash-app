@@ -64,7 +64,8 @@ func uiIssuesInclude(issues []model.Issue, id uuid.UUID) bool {
 // the sidebar afresh instead.
 func (s *Server) uiRecordIssueView(r *http.Request, panel *uiIssuePanelData) error {
 	user := currentUser(r)
-	if user.ID == uuid.Nil {
+	// An open page fetching itself again isn't the reader opening the issue.
+	if user.ID == uuid.Nil || r.URL.Query().Get("live") == "1" {
 		return nil
 	}
 	if err := s.store.RecordIssueView(r.Context(), user.ID, panel.Issue.ID); err != nil {

@@ -1,6 +1,6 @@
 {{define "all-issue-list"}}
 {{if .Issues}}
-<div class="overflow-hidden rounded-lg border border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-900">
+<div data-live-first-page="{{len .Issues}}" class="overflow-hidden rounded-lg border border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-900">
   {{template "project-all-issue-page" .}}
 </div>
 {{else}}

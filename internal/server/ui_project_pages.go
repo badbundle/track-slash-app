@@ -619,7 +619,7 @@ func (s *Server) uiBuildProjectPanel(ctx context.Context, r *http.Request, proje
 		return panel, nil
 	case "sprint":
 		// The live refresh fetches the board again with the reader's filters.
-		panel.SprintRefreshURL = uiProjectSprintPanelPath(project, sprintQuery)
+		panel.LiveRefreshURL = uiProjectSprintPanelPath(project, sprintQuery)
 		activeStatus := model.SprintStatusActive
 		activeSprints, _, err := s.store.ListSprints(ctx, store.ListSprintsParams{
 			ProjectID: projectID,
@@ -777,6 +777,7 @@ func (s *Server) uiBuildProjectPanel(ctx context.Context, r *http.Request, proje
 		if err != nil {
 			return nil, fmt.Errorf("%w: %v", errUIBadRequest, err)
 		}
+		panel.LiveRefreshURL = uiProjectProgressPath(project, window, true)
 		progress, err := s.projectProgress(ctx, project, window, time.Now(), permissions.CanReadMembersOnly)
 		if err != nil {
 			return nil, err
@@ -790,6 +791,11 @@ func (s *Server) uiBuildProjectPanel(ctx context.Context, r *http.Request, proje
 		if err != nil {
 			return nil, err
 		}
+		// A refresh fetches the first page; app.js holds it back while the
+		// reader is further down the list.
+		refreshQuery := allQuery
+		refreshQuery.Cursor = ""
+		panel.LiveRefreshURL = uiProjectAllPanelPath(project, refreshQuery)
 		panel.AllIssues = pageData.Issues
 		panel.AllIssuePage = pageData
 		panel.AllControls = uiProjectAllIssueControls(project, allQuery, tags, panel.AssigneeFilters, panel.AssigneeFilterActive, panel.ClearAssigneeHref, panel.ClearAssigneeHXGet, panel.ClearAssigneeHXPush)

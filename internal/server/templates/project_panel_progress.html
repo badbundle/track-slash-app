@@ -1,6 +1,8 @@
 {{define "project-panel-progress"}}
 {{with .Progress}}
-  <section class="py-6" data-project-progress>
+  {{/* The notice explains the redirect that led here, so the view stays as
+       it is while one shows rather than refreshing it away. */}}
+  <section{{if not $.ProgressNotice}} data-live-refresh data-live-entities="issue issue_tag issue_tag_link" data-project-id="{{$.Project.ID}}" data-refresh-url="{{$.LiveRefreshURL}}"{{end}} class="py-6" data-project-progress>
     {{if $.ProgressNotice}}
     <p data-progress-notice class="mb-4 flex items-start gap-2 rounded-md border border-slate-200 bg-slate-50 px-3 py-2 text-xs leading-5 text-slate-600 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-300">
       <i data-lucide="info" class="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden="true"></i>

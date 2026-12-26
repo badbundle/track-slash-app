@@ -162,3 +162,29 @@ func TestUISidebarRecentsSkipSignedOutVisitors(t *testing.T) {
 		t.Fatalf("signed-out visits recorded %d views", views)
 	}
 }
+
+// An open issue page fetching itself again shows the change but isn't the
+// reader opening the issue, so Recents keeps its order.
+func TestUIIssueLiveRefreshIsNotAView(t *testing.T) {
+	t.Parallel()
+	e := newHTTPEnv(t)
+	member, token := e.mustUserToken(t, "ui-live-refresh-member")
+	if _, err := e.store.SetProjectMemberRole(e.ctx, e.projectID, member.ID, model.ProjectMemberRoleMember); err != nil {
+		t.Fatalf("SetProjectMemberRole: %v", err)
+	}
+	a := e.mustCreateIssue(t, "Alpha work")
+	b := e.mustCreateIssue(t, "Beta work")
+	path := func(issue model.Issue) string { return "/" + e.ownerUsername + "/issues/" + issue.Identifier }
+	e.uiGet(t, path(a), token)
+	e.uiGet(t, path(b), token)
+
+	res := e.uiDoNoRedirectWithHeaders(t, http.MethodGet, path(a)+"/panel?live=1", token, nil, map[string]string{"HX-Request": "true"})
+	defer res.Body.Close()
+	body := readBody(t, res)
+	if res.StatusCode != http.StatusOK || !strings.Contains(body, "Alpha work") || strings.Contains(body, `id="sidebar-recents"`) {
+		t.Fatalf("live refresh code = %d body = %s", res.StatusCode, body)
+	}
+	if got := recentOrder(sidebarRecents(t, e.uiGet(t, "/me", token))); fmt.Sprint(got) != fmt.Sprint([]string{b.Identifier, a.Identifier}) {
+		t.Fatalf("recents after a live refresh = %v", got)
+	}
+}
