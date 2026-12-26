@@ -15,9 +15,31 @@
 {{if or .Label .Href}}
 <span data-form-origin class="inline-flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-sm text-slate-500 dark:text-slate-400">
   {{if .Label}}<span>{{.Label}}</span>{{end}}
-  {{if .Href}}<a href="{{.Href}}" target="_blank" rel="noopener noreferrer" class="inline-flex items-center gap-1 font-medium text-indigo-700 hover:text-indigo-600 dark:text-indigo-300 dark:hover:text-indigo-200"><i data-lucide="external-link" class="h-3.5 w-3.5" aria-hidden="true"></i>Open thread<span class="font-normal text-slate-500 dark:text-slate-400">{{.Host}}</span></a>{{end}}
+  {{if .Href}}<a href="{{.Href}}"{{if not .App}} target="_blank" rel="noopener noreferrer"{{end}} class="inline-flex items-center gap-1 font-medium text-indigo-700 hover:text-indigo-600 dark:text-indigo-300 dark:hover:text-indigo-200"><i data-lucide="external-link" class="h-3.5 w-3.5" aria-hidden="true"></i>Open thread<span class="font-normal text-slate-500 dark:text-slate-400">{{.Host}}</span></a>{{end}}
 </span>
 {{end}}
+{{end}}
+
+{{/* While a form is open: whether the thread that asked has stopped or is still working. Pass the form's kind; renders nothing for a form that does not say. */}}
+{{define "form-kind"}}
+{{if eq . "continuation"}}<span data-form-kind="continuation" class="inline-flex items-center gap-1"><i data-lucide="circle-pause" class="h-3.5 w-3.5 shrink-0" aria-hidden="true"></i>Thread stopped, waiting for your answers</span>
+{{else if eq . "async"}}<span data-form-kind="async" class="inline-flex items-center gap-1"><i data-lucide="activity" class="h-3.5 w-3.5 shrink-0" aria-hidden="true"></i>Thread still working</span>{{end}}
+{{end}}
+
+{{/* After a submit: the one thing left to do, with a link that opens T3 Code with the prompt written. */}}
+{{define "form-follow-up"}}
+<div data-form-follow-up="{{if .Continuation}}continuation{{else}}async{{end}}" class="rounded-lg border border-slate-200 bg-white p-4 dark:border-slate-800 dark:bg-slate-900">
+  <h2 class="text-sm font-semibold text-slate-950 dark:text-slate-100">{{if .Continuation}}Continue in a new thread{{else}}Tell the thread you've answered{{end}}</h2>
+  <p class="mt-1 text-sm text-slate-600 dark:text-slate-300">{{if .Continuation}}The thread that asked has stopped. A new one picks up the work with your answers.{{else}}The thread that asked is still working. Send it this message to say the answers are in.{{end}}</p>
+  <div class="mt-3 flex flex-wrap items-center gap-2">
+    {{if .Href}}<a href="{{.Href}}" data-form-follow-up-link class="inline-flex h-9 items-center gap-2 rounded-md bg-indigo-600 px-3 text-sm font-semibold text-white shadow-sm shadow-indigo-600/30 hover:bg-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:ring-offset-2 dark:focus:ring-offset-slate-900"><i data-lucide="{{if .Continuation}}play{{else}}message-square{{end}}" class="h-4 w-4" aria-hidden="true"></i>{{if .Continuation}}Continue in T3 Code{{else}}Message thread in T3 Code{{end}}</a>{{end}}
+    <button type="button" data-copy-text="{{.Prompt}}" class="inline-flex h-9 items-center gap-2 rounded-md border border-slate-200 bg-white px-3 text-sm font-medium text-slate-700 hover:bg-slate-50 focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:ring-offset-2 dark:border-slate-800 dark:bg-slate-950 dark:text-slate-200 dark:hover:bg-slate-800 dark:focus:ring-offset-slate-900"><i data-lucide="copy" class="h-4 w-4" aria-hidden="true"></i><span data-copy-label>{{if .Continuation}}Copy prompt{{else}}Copy message{{end}}</span></button>
+  </div>
+  <details class="mt-3 text-sm">
+    <summary class="cursor-pointer font-medium text-slate-600 hover:text-slate-900 focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 dark:text-slate-300 dark:hover:text-slate-100">{{if .Continuation}}Show prompt{{else}}Show message{{end}}</summary>
+    <p data-form-follow-up-prompt class="mt-2 whitespace-pre-wrap break-words rounded-md bg-slate-50 p-3 text-slate-800 dark:bg-slate-950 dark:text-slate-200">{{.Prompt}}</p>
+  </details>
+</div>
 {{end}}
 
 {{define "form-progress"}}

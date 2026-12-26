@@ -38,9 +38,12 @@ type uiFormPanelData struct {
 	IssueHref      string
 	IssuePanelHref string
 	Origin         uiFormOriginData
-	AssigneeName   string
-	IsAssignee     bool
-	CanCancel      bool
+	// FollowUp is the next step after a submit, for the assignee and for the
+	// person whose thread asked.
+	FollowUp     *uiFormFollowUpData
+	AssigneeName string
+	IsAssignee   bool
+	CanCancel    bool
 	// Notice is the message at the top of the page after a refused Done.
 	Notice string
 	// Open is set while the assignee is answering: they see the questions as
@@ -63,8 +66,33 @@ type uiFormPanelData struct {
 
 type uiFormOriginData struct {
 	Label string
-	Href  string
-	Host  string
+	// Href is an https link, or a t3code link that opens the T3 Code app. Only
+	// uiFormOrigin sets it, because the template trusts its scheme.
+	Href template.URL
+	Host string
+	// App is set when Href opens an app, which needs no new tab.
+	App bool
+}
+
+// uiFormFollowUpData backs the form-follow-up component. Href is empty when
+// only the prompt can be offered.
+type uiFormFollowUpData struct {
+	Continuation bool
+	Prompt       string
+	Href         template.URL
+}
+
+// uiFormFollowUp takes the link of a follow-up, whose scheme and host
+// Form.FollowUp writes itself, as safe for the page.
+func uiFormFollowUp(followUp *model.FormFollowUp) *uiFormFollowUpData {
+	if followUp == nil {
+		return nil
+	}
+	return &uiFormFollowUpData{
+		Continuation: followUp.Kind == model.FormKindContinuation,
+		Prompt:       followUp.Prompt,
+		Href:         template.URL(followUp.URL),
+	}
 }
 
 type uiFormSectionData struct {
@@ -491,6 +519,9 @@ func (s *Server) uiBuildFormPanel(r *http.Request, project model.Project, perms 
 		Footer:          s.uiFormFooter(r, form, false, rawStep),
 		CopyText:        uiFormCopyText(form, s.formURL(project.OwnerUsername, project.Key, form.Ref)),
 	}
+	if isAssignee || form.CreatedByID == currentUser(r).ID {
+		panel.FollowUp = uiFormFollowUp(form.FollowUp(s.formURL(project.OwnerUsername, project.Key, form.Ref)))
+	}
 	if form.IssueIdentifier != nil {
 		panel.IssueHref = "/" + form.OwnerUsername + "/issues/" + *form.IssueIdentifier
 		panel.IssuePanelHref = panel.IssueHref + "/panel"
@@ -763,8 +794,11 @@ func uiFormAnswerFromValues(question model.FormQuestion, values url.Values) mode
 // uiFormOrigin prepares the origin line. The link is kept only when it is an
 // https URL with a host, whatever the store accepted.
 func uiFormOrigin(label, rawURL string) uiFormOriginData {
+	if app, ok := model.T3ThreadAppURL(rawURL); ok {
+		return uiFormOriginData{Label: label, Href: template.URL(app), Host: "T3 Code", App: true}
+	}
 	href, host := uiFormOriginHref(rawURL)
-	return uiFormOriginData{Label: label, Href: href, Host: host}
+	return uiFormOriginData{Label: label, Href: template.URL(href), Host: host}
 }
 
 // uiFormOriginHref returns the URL and its host when raw is an https URL with

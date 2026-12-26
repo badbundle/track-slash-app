@@ -189,6 +189,37 @@ public struct FormResponse: Codable, Hashable, Sendable {
     }
 }
 
+/// What the thread that asked a form is doing. A server may send a kind this
+/// version doesn't know, so it is read leniently from the raw string.
+public enum FormKind: String, Sendable {
+    /// The thread has stopped, and a new one carries on.
+    case continuation
+    /// The thread is still working.
+    case async
+}
+
+/// The next step after a submit: a prompt, and a link that opens T3 Code with
+/// it written.
+public struct FormFollowUp: Codable, Hashable, Sendable {
+    public let kind: String
+    public let prompt: String
+    public let url: String
+
+    public init(kind: String, prompt: String, url: String = "") {
+        self.kind = kind
+        self.prompt = prompt
+        self.url = url
+    }
+
+    /// The link, when it is one that opens T3 Code.
+    public var link: URL? {
+        guard let link = URL(string: url), link.scheme == "t3code" else { return nil }
+        return link
+    }
+
+    public var isContinuation: Bool { kind == FormKind.continuation.rawValue }
+}
+
 public struct TrackForm: Codable, Identifiable, Hashable, Sendable {
     public let id: UUID
     public let ownerUsername: String
@@ -203,12 +234,16 @@ public struct TrackForm: Codable, Identifiable, Hashable, Sendable {
     public let comment: String
     public let url: String
     public let responses: [FormResponse]
+    /// Missing from a server older than form kinds, and empty for a form that
+    /// doesn't say.
+    public let kind: String?
+    public let followUp: FormFollowUp?
 
     public init(
         id: UUID = UUID(), ownerUsername: String, projectKey: String, ref: String, title: String,
         description: String = "", originLabel: String = "", status: FormStatus = .open,
         definition: FormDefinition, answers: [String: FormAnswer] = [:], comment: String = "",
-        url: String = "", responses: [FormResponse] = []
+        url: String = "", responses: [FormResponse] = [], kind: String? = nil, followUp: FormFollowUp? = nil
     ) {
         self.id = id
         self.ownerUsername = ownerUsername
@@ -223,11 +258,15 @@ public struct TrackForm: Codable, Identifiable, Hashable, Sendable {
         self.comment = comment
         self.url = url
         self.responses = responses
+        self.kind = kind
+        self.followUp = followUp
     }
 
     public var location: FormLocation {
         FormLocation(owner: ownerUsername, projectKey: projectKey, ref: ref)
     }
+
+    public var formKind: FormKind? { kind.flatMap(FormKind.init) }
 
     /// Whether the person can still change the answers.
     public var isOpen: Bool { status == .open }

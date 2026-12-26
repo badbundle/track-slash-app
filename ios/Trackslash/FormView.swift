@@ -30,12 +30,14 @@ struct FormView: View {
     @ViewBuilder
     private func content(_ form: TrackForm, _ draft: Binding<AnswerDraft>) -> some View {
         SwiftUI.Form {
-            if !form.description.isEmpty || !form.originLabel.isEmpty {
+            if let followUp = form.followUp { followUpSection(followUp) }
+            if !form.description.isEmpty || !form.originLabel.isEmpty || (form.isOpen && form.formKind != nil) {
                 Section {
                     if !form.description.isEmpty { Text(.init(form.description)) }
                     if !form.originLabel.isEmpty {
                         Text("From \(form.originLabel)").font(.footnote).foregroundStyle(.secondary)
                     }
+                    if form.isOpen, let kind = form.formKind { kindLabel(kind) }
                 }
             }
             ForEach(Array(form.definition.sections.enumerated()), id: \.offset) { _, section in
@@ -69,6 +71,35 @@ struct FormView: View {
             }
         }
         .scrollDismissesKeyboard(.interactively)
+    }
+
+    private func kindLabel(_ kind: FormKind) -> some View {
+        Group {
+            switch kind {
+            case .continuation: Label("Thread stopped, waiting for your answers", systemImage: "pause.circle")
+            case .async: Label("Thread still working", systemImage: "waveform.path.ecg")
+            }
+        }
+        .font(.footnote)
+        .foregroundStyle(.secondary)
+    }
+
+    @ViewBuilder
+    private func followUpSection(_ followUp: FormFollowUp) -> some View {
+        Section {
+            if let link = followUp.link {
+                Link(followUp.isContinuation ? "Continue in T3 Code" : "Message thread in T3 Code", destination: link)
+                    .bold()
+            }
+            Button(followUp.isContinuation ? "Copy prompt" : "Copy message") {
+                UIPasteboard.general.string = followUp.prompt
+            }
+            DisclosureGroup(followUp.isContinuation ? "Show prompt" : "Show message") {
+                Text(verbatim: followUp.prompt).font(.footnote).textSelection(.enabled)
+            }
+        } header: {
+            Text(followUp.isContinuation ? "Continue in a new thread" : "Tell the thread you've answered")
+        }
     }
 
     @ViewBuilder
@@ -124,7 +155,7 @@ struct FormView: View {
             if submit { saved = try await client.submit(location) }
             self.form = saved
             self.draft = AnswerDraft(form: saved)
-            notice = submit ? "Submitted. Tell Claude it's filled out." : "Saved."
+            notice = submit ? (saved.followUp == nil ? "Submitted. Tell Claude it's filled out." : "Submitted.") : "Saved."
             onChange()
         } catch {
             model.handle(error)

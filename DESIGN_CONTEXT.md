@@ -166,6 +166,7 @@ Use this as lightweight product/design memory alongside `MANIFESTO.md` and `COMP
 
 ## Form pages
 
+- A form says whether the thread that asked has stopped (`continuation`) or is still working (`async`), so the person never has to look for the thread. Once submitted, its page offers the one next step: a new thread that carries on, or a message to the thread that asked. T3 Code opens with the text written and the person sends it.
 - A form is answered on one focused page, `/{owner}/projects/{key}/forms/{form-N}`: header card (ref, status, linked issue, when it was asked, where it came from), the description, then every question in section order. Steps for long forms are a later change; the per-section template is kept separate for that.
 - Answers save as they are made (on change, and after a short pause while typing). There is no Save button; the footer says `Saved` and how many required questions are answered.
 - Suggestions are pre-filled and marked `Suggested`. The badge stays on the suggested option after the person picks another one, and the summary notes `Changed from suggestion`.

@@ -14,11 +14,15 @@ import (
 // mcpCreateFormDescription teaches the convention as well as the tool, because
 // a tool description is how an agent learns when to reach for a form.
 const mcpCreateFormDescription = "Ask a person for decisions through a form they answer in the browser. " +
-	"Use it when work is blocked on a person's choices or on something only they can do: put every open question in one form instead of stopping, and carry on with the work that doesn't depend on the answers. " +
+	"Use it when work is blocked on a person's choices or on something only they can do: put every open question in one form, and first do the work that doesn't depend on the answers. " +
+	"Always set kind, which decides where the person goes once they have answered. " +
+	"Use continuation when nothing is left to do without the answers: put everything a new thread needs in continuation_prompt, give the person the url, then end your turn without waiting, and settle or close your own thread if you have a tool for it. The person starts a new thread from the form, and that thread reads the answers. " +
+	"Write continuation_prompt for an agent that has seen none of this conversation: the goal, what is done, the working folder as an absolute path, branches, pull requests and issues, what each answer decides, and the next step. The form's link and how to read it are added for you. " +
+	"Use async when you go on working: the form links back to your thread, so the person can tell it the form is answered. " +
 	"Give each question a default with the answer you suggest, so the person only has to confirm it. " +
-	"Name the thread or session that is asking in origin_label, and set origin_url when it has a link, so the person knows where to return. " +
+	"Name the thread or session that is asking in origin_label, and set origin_url when it has a link, so the person knows where to return. In T3 Code, origin_url is the link of your thread, as its tools give it (t3-thread://v2/...). " +
 	"Give the person the url from the result, and read the answers later with track_get_form. " +
-	"You don't need the person to tell you they have answered. The result's wait_url says when the form is no longer open: GET it with ?wait=50 from a background command, and again while its status is still open. It needs no credentials and returns only {\"status\"}. Keep wait_url, because it is shown only once. Without a way to run a command, call track_get_form with wait_seconds instead. " +
+	"With async, you don't need the person to tell you they have answered. The result's wait_url says when the form is no longer open: GET it with ?wait=50 from a background command, and again while its status is still open. It needs no credentials and returns only {\"status\"}. Keep wait_url, because it is shown only once. Without a way to run a command, call track_get_form with wait_seconds instead. " +
 	"Never ask for a password, key or token: every member of the project can read a form's answers. " +
 	"Question types: single_choice and multi_choice (each with options, and allow_other for a free-text Other), confirm (one checkbox, for \"I've done this\" or \"Go ahead\"), text, and file (answered by attaching at least one file: a photo, a recording or a document; it takes no options and no default). Every question also lets the person attach files to their answer. Fetch them later with track_create_form_file_url. " +
 	"A question can show up to 6 files (media: object refs such as object-12) and each option of a choice question can show one (media on the option), for example screenshots, design options or a recording to listen to; attachments adds files that belong to the form as a whole. Upload the files first: call track_create_form_upload_url and put the object refs its uploads return here. A form carries at most 20 files, and every file must be one you uploaded for it. " +
@@ -74,12 +78,16 @@ type mcpGetFormInput struct {
 
 type mcpCreateFormInput struct {
 	mcpProjectInput
-	Title       string              `json:"title" jsonschema:"what the form is about, 1 to 200 characters"`
-	Description string              `json:"description,omitempty" jsonschema:"optional Markdown: what is blocked and why"`
-	Issue       string              `json:"issue,omitempty" jsonschema:"optional ref of the issue the form is about, for example TRACK-123; it must be in this project"`
-	AssigneeID  *string             `json:"assignee_id,omitempty" jsonschema:"user id of the project member who answers; defaults to you"`
-	OriginLabel string              `json:"origin_label,omitempty" jsonschema:"short name of the thread or session that is asking, so the person knows where to return"`
-	OriginURL   string              `json:"origin_url,omitempty" jsonschema:"https link back to that thread, when it has one"`
+	Title       string         `json:"title" jsonschema:"what the form is about, 1 to 200 characters"`
+	Description string         `json:"description,omitempty" jsonschema:"optional Markdown: what is blocked and why"`
+	Issue       string         `json:"issue,omitempty" jsonschema:"optional ref of the issue the form is about, for example TRACK-123; it must be in this project"`
+	AssigneeID  *string        `json:"assignee_id,omitempty" jsonschema:"user id of the project member who answers; defaults to you"`
+	OriginLabel string         `json:"origin_label,omitempty" jsonschema:"short name of the thread or session that is asking, so the person knows where to return"`
+	OriginURL   string         `json:"origin_url,omitempty" jsonschema:"https link back to that thread, or its T3 Code link (t3-thread://v2/...), when it has one"`
+	Kind        model.FormKind `json:"kind,omitempty" jsonschema:"continuation: your thread stops here and a new one carries on from continuation_prompt; async: your thread keeps working and needs origin_label"`
+
+	ContinuationPrompt string `json:"continuation_prompt,omitempty" jsonschema:"required for continuation, refused otherwise: what a new thread needs to carry on, at most 4000 characters"`
+
 	Sections    []model.FormSection `json:"sections" jsonschema:"the questions, in one or more sections; several sections are shown as steps"`
 	Attachments []string            `json:"attachments,omitempty" jsonschema:"object refs, such as object-12, of files you uploaded with an upload URL, to show the person besides the media of questions and options; at most 20 files in all"`
 }
@@ -259,8 +267,10 @@ func (s *Server) mcpCreateForm(ctx context.Context, req *mcp.CallToolRequest, in
 		CreatedByID: auth.User.ID,
 		OriginLabel: input.OriginLabel,
 		OriginURL:   input.OriginURL,
+		Kind:        input.Kind,
 		WaitKeyHash: waitKeyHash,
 
+		ContinuationPrompt:      input.ContinuationPrompt,
 		AttachmentObjectNumbers: attachments,
 	})
 	if err != nil {

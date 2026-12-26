@@ -71,6 +71,20 @@ let formJSON = """
         #expect(draft.isAnswered(form.definition.questions[3], in: form))
     }
 
+    @Test func followUpDecodesAndOnlyLinksToT3Code() throws {
+        let old = try APIClient.decoder.decode(TrackForm.self, from: Data(formJSON.utf8))
+        #expect(old.formKind == nil && old.followUp == nil)
+        let json = formJSON.replacingOccurrences(
+            of: #""ref":"form-5","#,
+            with: #""ref":"form-5","kind":"continuation","follow_up":{"kind":"continuation","prompt":"Go on","url":"t3code://new?prompt=Go%20on"},"#)
+        let form = try APIClient.decoder.decode(TrackForm.self, from: Data(json.utf8))
+        #expect(form.formKind == .continuation)
+        #expect(form.followUp?.isContinuation == true)
+        #expect(form.followUp?.link?.absoluteString == "t3code://new?prompt=Go%20on")
+        #expect(FormFollowUp(kind: "async", prompt: "p").link == nil)
+        #expect(FormFollowUp(kind: "async", prompt: "p", url: "https://example.com").link == nil)
+    }
+
     @Test func choiceEditing() throws {
         let form = try APIClient.decoder.decode(TrackForm.self, from: Data(formJSON.utf8))
         let single = form.definition.questions[0]
